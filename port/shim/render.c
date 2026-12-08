@@ -40,12 +40,21 @@
 
 /* Count of ship cels queued this frame (diagnostic). */
 long sf_ship_cels;
+long sf_quads_drawn;   /* diagnostic: quads filled this frame */
+long sf_ships_drawn;   /* diagnostic: ships plotted this frame */
+extern char *graphic_start_adr;   /* defined below, used above */
 long sf_dbg_min = 0x7FFFFFFF;
 long sf_dbg_max = -0x7FFFFFFF;
 long sf_dbg_n;
 #include "SFlib/SF_Mission.h"
 #include "SFlib/Graphic_Struct.h"
 #include "SFlib/Ship_Struct.h"
+
+/* Forward declarations for the polygon routines, which are defined below. */
+void sf_setup_ship_rotations(ship_stack *ship, long move[9]);
+void rotate_graphic(long *move, long *centre);
+void plot_graphic_links(unsigned char *links);
+
 
 /* provided by shim_manual.c */
 extern unsigned short *sf_screen_pixels(long *w, long *h);
@@ -904,6 +913,8 @@ void machine_code_land_plot(void)
     long bucket;
 
     sf_ship_cels = 0;
+    sf_ships_drawn = 0;
+    sf_quads_drawn = 0;
     {
         static int done;
         done = 0;
@@ -946,53 +957,46 @@ void machine_code_land_plot(void)
                         fflush(NULL);
                     }
                 }
-                if (sprite >= 0 && sprite < sf_cel_count && cq->temp_cels < SF_CEL_MAXHOLD) {
-                    /* Positions are wide fixed point: the original shifts by 12
-                     * after subtracting the camera, before rotating. */
-                    /* plot_ship: x' = (x - camx) >> 12, y' = (y - camy) >> 12,
-                     * but z' = (camz - z) >> 12 - the z axis is reversed. */
-                    rel[0] = (long)((int32_t)((uint32_t)(wx - camera_x_position)) >> 12);
-                    rel[1] = (long)((int32_t)((uint32_t)(wy - camera_y_position)) >> 12);
-                    rel[2] = (long)((int32_t)((uint32_t)(camera_z_position - wz)) >> 12);
-                    sf_rot_camera(rel[0], rel[1], rel[2], rel);
+                /* The real path (see PORT_STATUS round 80/81):
+                 *   centre = the ship's camera-space position
+                 *   graphic = ships_data[type].graphic_adr
+                 *   movements = setup_ship_rotations
+                 *   rotate_graphic(movements, centre)
+                 *   plot_graphic_links(graphic + *(long*)graphic) */
+                {
+                    char *g;
+                    long move[9];
+                    long centre[3];
+                    long off;
 
-                    /* Each ship type has a clip size: how far behind
-                     * the camera it may be and still be drawn. */
-                    clip = 0;
-                    if (sf_dbg_min > rel[1]) sf_dbg_min = rel[1];
-                    if (sf_dbg_max < rel[1]) sf_dbg_max = rel[1];
-                    sf_dbg_n++;
                     if (ships_adr && type >= 0 && type <= 255)
-                        clip = ((long *)ships_adr)[type * 16];
+                        g = (char *)((long *)ships_adr)[type * 16 + 2];
+                    else
+                        g = NULL;
 
-                    if (getenv("SF_TRACE")) {
-                        static int shown;
-                        if (shown < 6) {
-                            shown++;
-                            printf("SHIPCULL type=%ld sprite=%ld rel=%ld,%ld,%ld clip=%ld r4=%ld\n",
-                                   (long)type, (long)sprite,
-                                   (long)rel[0], (long)rel[1], (long)rel[2],
-                                   (long)clip, (long)(rel[1] + (clip >> 12)));
-                            fflush(NULL);
+                    if (g) {
+                        if (getenv("SF_TRACE")) {
+                            static int sh;
+                            if (sh < 4) {
+                                sh++;
+                                printf("SHIPG type=%ld g=%p off=%ld\n",
+                                       (long)type, (void *)g,
+                                       (long)*(long *)g);
+                                fflush(NULL);
+                            }
                         }
-                    }
-                    /* plot_ship's rule: r4 = depth + clip>>12; draw when
-                     * r4 >= 0 and |x| <= r4 and |z| <= r4. */
-                    r4 = rel[1] + (clip >> 12);
-                    if (r4 >= 0 && perspective_table &&
-                        (rel[0] < 0 ? -rel[0] : rel[0]) <= r4 &&
-                        (rel[2] < 0 ? -rel[2] : rel[2]) <= r4) {
-                        long ad = rel[1] < 0 ? -rel[1] : rel[1];
-                        persp = perspective_table[(ad & ~63L) >> 4];
-                        sx = (long)(((long long)rel[0] * persp) >> 16);
-                        sy = (long)(((long long)rel[2] * persp) >> 16);
-                        if (sx >= -200 && sx <= 200 && sy >= -160 && sy <= 160) {
-                            cq->x_pos0 = sx;
-                            cq->y_pos0 = sy;
-                            cq->shade = 12;
-                            arm_addgamecel(cq, sprite, 1024, 1024);
-                            sf_ship_cels++;
+                        centre[0] = rel[0];
+                        centre[1] = rel[1];
+                        centre[2] = rel[2];
 
+                        graphic_start_adr = g;
+                        sf_setup_ship_rotations(ship, move);
+                        rotate_graphic(move, centre);
+
+                        off = *(long *)g;
+                        if (off != 0) {
+                            plot_graphic_links((unsigned char *)(g + off));
+                            sf_ships_drawn++;
                         }
                     }
                 }
@@ -1005,8 +1009,8 @@ void machine_code_land_plot(void)
         static int shown;
         if (shown < 3) {
             shown++;
-            printf("LANDPLOT: queued %ld ship cels (list now %ld) depth min=%ld max=%ld n=%ld\n",
-                   sf_ship_cels, (long)cq->temp_cels,
+            printf("LANDPLOT: ships=%ld quads=%ld depth min=%ld max=%ld n=%ld\n",
+                   sf_ships_drawn, sf_quads_drawn,
                    (long)sf_dbg_min, (long)sf_dbg_max, (long)sf_dbg_n);
             sf_dbg_min = 0x7FFFFFFF;
             sf_dbg_max = -0x7FFFFFFF;
@@ -1422,6 +1426,7 @@ void plot_graphic_links(unsigned char *links)
             }
         }
         sf_fill_quad(bm, xs, ys, 0x7BEF);   /* mid grey */
+        sf_quads_drawn++;
     }
 }
 
