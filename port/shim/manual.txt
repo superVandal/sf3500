@@ -76,3 +76,8 @@ CopyVRAMPages
 SetVRAMPages
 machine_code_land_plot
 sf_zsort_bucket
+rotate_graphic
+do_perspective
+graphic_start_adr
+graphic_rotated_coords_1
+graphic_screen_coords_1

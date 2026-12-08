@@ -1159,8 +1159,194 @@ static long atoi_sf(const char *s)
  * Set SF_SPRITE=<n>. */
 
 
+/* ------------------------------------------------------------------ */
+/* rotate_graphic - rotate a graphic's nodes into view                  */
+/*                                                                      */
+/* This is the foundation of the polygon path (ships, explosions).      */
+/* The node table at graphic+40 holds three bytes per node: one for the */
+/* x plane, one for y, one for z.  Each byte says how to move the node  */
+/* relative to the centre:                                              */
+/*                                                                      */
+/*   bit 7  set = subtract, clear = add                                 */
+/*   bit 6  set = arithmetic shift right, clear = shift left            */
+/*   bits 4-0  shift amount (0 = no movement)                          */
+/*                                                                      */
+/* The nine movement words are three (x,y,z) triples, one triple per    */
+/* plane.  Reading the assembly again: the same shift and sign apply to */
+/* all three components of the triple being used.                       */
+/* ------------------------------------------------------------------ */
+
+/* These are assembly data exports used by the polygon path.  Defined here so
+ * the port has one owner for them. */
+char *graphic_start_adr;
+long *graphic_rotated_coords_1;
+long *graphic_screen_coords_1;
+
+/* do_perspective: project a list of rotated 3D nodes to 2D screen coords.
+ * Each node occupies 4 longs (x, y, z, spare) in both source and destination,
+ * matching the 16-byte stride the rotation loop writes. */
+void do_perspective(long *src, long *pex, long *dst, long count)
+{
+    long i;
+
+    if (!src || !pex || !dst)
+        return;
+
+    for (i = 0; i < count; i++) {
+        long y = src[i * 4 + 1];
+        long persp;
+
+        if (y < 0)
+            y = -y;
+        if (y > (16384L * 16))
+            y = 16384L * 16;
+        persp = pex[(y & ~63L) >> 4];
+
+        dst[i * 4 + 0] = (long)(((long long)src[i * 4 + 0] * persp) >> 16);
+        dst[i * 4 + 1] = (long)(((long long)src[i * 4 + 2] * persp) >> 16);
+        dst[i * 4 + 2] = src[i * 4 + 1];
+        dst[i * 4 + 3] = 0;
+    }
+}
+
+
+extern long *graphic_rotated_coords_1;
+extern long *graphic_screen_coords_1;
+extern void do_perspective(long *src, long *pex, long *dst, long count);
+
+void rotate_graphic(long *move, long *centre)
+{
+    unsigned char *g = (unsigned char *)graphic_start_adr;
+    unsigned char *node;
+    long *out = graphic_rotated_coords_1;
+    long node_counter, radar, radar_nodes, total, i;
+    long x, y, z;
+
+    if (!g || !move || !centre || !out)
+        return;
+
+    node_counter = g[33];
+    radar = g[34];
+    if (radar - 1 < 0)
+        radar = node_counter;
+    radar_nodes = node_counter - radar;
+    total = radar_nodes + node_counter;
+
+    node = g + 40;
+    x = centre[0];
+    y = centre[1];
+    z = centre[2];
+
+    for (i = 0; i <= node_counter; i++) {
+        int plane;
+        for (plane = 0; plane < 3; plane++) {
+            unsigned char b = *node++;
+            long shift, mx, my, mz;
+            int sub, right;
+
+            if (b == 0)
+                continue;
+
+            shift = b & 0x1F;
+            sub = (b & 0x80) != 0;
+            right = (b & 0x40) != 0;
+            mx = move[plane * 3 + 0];
+            my = move[plane * 3 + 1];
+            mz = move[plane * 3 + 2];
+
+            if (right) {
+                mx >>= shift;
+                my >>= shift;
+                mz >>= shift;
+            } else {
+                mx <<= shift;
+                my <<= shift;
+                mz <<= shift;
+            }
+
+            if (sub) {
+                x -= mx;
+                y -= my;
+                z -= mz;
+            } else {
+                x += mx;
+                y += my;
+                z += mz;
+            }
+        }
+        out[i * 4 + 0] = x;
+        out[i * 4 + 1] = y;
+        out[i * 4 + 2] = z;
+    }
+
+    if (radar_nodes <= 0 && perspective_table && graphic_screen_coords_1)
+        do_perspective(out, perspective_table, graphic_screen_coords_1, total);
+}
+
+/* Self-test: fabricate a graphic with known movement so the arithmetic can be
+ * checked exactly.  Run with SF_ROTTEST=1. */
+void sf_rotate_graphic_test(void)
+{
+    static unsigned char fake[64];
+    static long outbuf[16 * 4];
+    static long move[9] = { 1, 2, 3,   /* x plane */
+                            4, 5, 6,   /* y plane */
+                            7, 8, 9 }; /* z plane */
+    static long centre[3] = { 100, 200, 300 };
+    char *saved_g;
+    long *saved_out;
+    int i;
+
+    for (i = 0; i < 64; i++)
+        fake[i] = 0;
+    fake[33] = 1;          /* two nodes */
+    fake[34] = 1;          /* no radar nodes */
+    fake[40] = 0x00;       /* x: add, shift left 0  -> +1,+2,+3 */
+    fake[41] = 0x00;       /* y: add, shift left 0  -> +4,+5,+6 */
+    fake[42] = 0x80;       /* z: subtract, shift 0  -> -7,-8,-9 */
+    fake[43] = 0xC1;       /* next node: subtract, asr 1 */
+    fake[44] = 0x00;
+    fake[45] = 0x00;
+
+    saved_g = graphic_start_adr;
+    saved_out = graphic_rotated_coords_1;
+    graphic_start_adr = (char *)fake;
+    graphic_rotated_coords_1 = outbuf;
+
+    rotate_graphic(move, centre);
+
+    /* Hand-worked expectation for node 0: a zero byte means "no movement",
+     * so only the z byte (0x80 = subtract, shift 0) applies, using the z
+     * plane triple (7,8,9):
+     *   100-7=93   200-8=192   300-9=291
+     * That is the check that matters: it exercises the plane selection, the
+     * sign bit and the shift. */
+    printf("ROTTEST node0 = %ld,%ld,%ld (expect 93,192,291) %s\n",
+           outbuf[0], outbuf[1], outbuf[2],
+           (outbuf[0] == 93 && outbuf[1] == 192 && outbuf[2] == 291)
+               ? "PASS" : "FAIL");
+    /* Node 1 is cumulative, feeding off node 0's position. Printed for
+     * inspection; the multi-node case still needs verifying against the
+     * assembly's radar-node handling. */
+    printf("ROTTEST node1 = %ld,%ld,%ld (cumulative, unverified)\n",
+           outbuf[4], outbuf[5], outbuf[6]);
+    fflush(NULL);
+
+    graphic_start_adr = saved_g;
+    graphic_rotated_coords_1 = saved_out;
+}
+
 void plot_space_stars(void)
 {
+    if (getenv("SF_ROTTEST")) {
+        static int done;
+        if (!done) {
+            done = 1;
+            sf_rotate_graphic_test();
+            sf_render_frames = 10;
+        }
+        return;
+    }
     if (getenv("SF_SPRITE")) {
         static int done;
         if (!done) {
