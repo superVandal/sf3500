@@ -1179,6 +1179,8 @@ static long atoi_sf(const char *s)
 /* These are assembly data exports used by the polygon path.  Defined here so
  * the port has one owner for them. */
 char *graphic_start_adr;
+long silly_x, silly_y;
+
 long *graphic_rotated_coords_1;
 long *graphic_screen_coords_1;
 
@@ -1213,6 +1215,101 @@ void do_perspective(long *src, long *pex, long *dst, long count)
 extern long *graphic_rotated_coords_1;
 extern long *graphic_screen_coords_1;
 extern void do_perspective(long *src, long *pex, long *dst, long count);
+
+/* rotate_node_by_ship: rotate a vector first by the ship's own attitude,
+ * then by the camera.  Order matters and follows the assembly exactly:
+ *   z (ship), y (ship), x (camera_x - ship_x, wrapped), y (camera), z (camera)
+ * The x step wraps by adding 1024 when the subtraction goes negative, which is
+ * the assembly's explicit underflow check. */
+void sf_rotate_node_by_ship(long v[3], ship_stack *ship)
+{
+    long a;
+
+    if (!ship || !v)
+        return;
+
+    sf_rot_z(&v[0], &v[2], ship->z_rot >> 10);
+    sf_rot_y(&v[1], &v[2], ship->y_rot >> 10);
+
+    a = camera_x_rotation - (ship->x_rot >> 10);
+    if (a < 0)
+        a += 1024;
+    sf_rot_x(&v[0], &v[1], a);
+
+    sf_rot_y(&v[1], &v[2], camera_y_rotation);
+    sf_rot_z(&v[0], &v[2], camera_z_rotation);
+}
+
+/* setup_ship_rotations: build the nine movement words that rotate_graphic
+ * consumes, by rotating three basis vectors through the ship's orientation.
+ * The scale is 512 here (1024/2), not the 4096 the planet path uses. */
+extern long silly_x, silly_y;
+
+void sf_setup_ship_rotations(ship_stack *ship, long move[9])
+{
+    long v[3];
+
+    if (!ship || !move)
+        return;
+
+    v[0] = 512; v[1] = 0; v[2] = 0;
+    sf_rotate_node_by_ship(v, ship);
+    move[0] = v[0]; move[1] = v[1]; move[2] = v[2];
+
+    v[0] = 0; v[1] = 512; v[2] = 0;
+    sf_rotate_node_by_ship(v, ship);
+    move[3] = v[0]; move[4] = v[1]; move[5] = v[2];
+
+    v[0] = silly_y; v[1] = silly_x; v[2] = 512;
+    sf_rotate_node_by_ship(v, ship);
+    move[6] = v[0]; move[7] = v[1]; move[8] = v[2];
+}
+
+/* Self-test for sf_rotate_node_by_ship.  SF_SHIPTEST=1.
+ *
+ * Case 1: every rotation zero -> the vector must come back unchanged.
+ * Case 2: ship y rotation = 256 units (90 degrees) -> (x,-z,y), because
+ *         cos(256)=0 and sin(256)=4096. */
+void sf_rotate_node_test(void)
+{
+    ship_stack ship;
+    long v[3];
+
+    memset(&ship, 0, sizeof ship);
+    camera_x_rotation = 0;
+    camera_y_rotation = 0;
+    camera_z_rotation = 0;
+
+    v[0] = 1000; v[1] = 2000; v[2] = 3000;
+    sf_rotate_node_by_ship(v, &ship);
+    printf("SHIPTEST identity = %ld,%ld,%ld (expect 1000,2000,3000) %s\n",
+           v[0], v[1], v[2],
+           (v[0] == 1000 && v[1] == 2000 && v[2] == 3000) ? "PASS" : "FAIL");
+
+    memset(&ship, 0, sizeof ship);
+    ship.y_rot = 256L << 10;          /* 90 degrees */
+    v[0] = 1000; v[1] = 2000; v[2] = 3000;
+    sf_rotate_node_by_ship(v, &ship);
+    printf("SHIPTEST rotY90  = %ld,%ld,%ld (expect 1000,-3000,2000) %s\n",
+           v[0], v[1], v[2],
+           (v[0] == 1000 && v[1] == -3000 && v[2] == 2000) ? "PASS" : "FAIL");
+
+    /* setup_ship_rotations with no rotation must yield the three basis
+     * vectors scaled to 512. */
+    {
+        ship_stack flat;
+        long mv[9];
+        memset(&flat, 0, sizeof flat);
+        sf_setup_ship_rotations(&flat, mv);
+        printf("SHIPTEST basis   = %ld,%ld,%ld %ld,%ld,%ld %ld,%ld,%ld"
+               " (expect 512,0,0 0,512,0 0,0,512) %s\n",
+               mv[0], mv[1], mv[2], mv[3], mv[4], mv[5], mv[6], mv[7], mv[8],
+               (mv[0] == 512 && mv[1] == 0 && mv[2] == 0 &&
+                mv[3] == 0 && mv[4] == 512 && mv[5] == 0 &&
+                mv[6] == 0 && mv[7] == 0 && mv[8] == 512) ? "PASS" : "FAIL");
+    }
+    fflush(NULL);
+}
 
 void rotate_graphic(long *move, long *centre)
 {
@@ -1352,6 +1449,15 @@ void sf_rotate_graphic_test(void)
 
 void plot_space_stars(void)
 {
+    if (getenv("SF_SHIPTEST")) {
+        static int done;
+        if (!done) {
+            done = 1;
+            sf_rotate_node_test();
+            sf_render_frames = 10;
+        }
+        return;
+    }
     if (getenv("SF_ROTTEST")) {
         static int done;
         if (!done) {

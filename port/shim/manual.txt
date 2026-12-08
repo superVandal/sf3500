@@ -81,3 +81,5 @@ do_perspective
 graphic_start_adr
 graphic_rotated_coords_1
 graphic_screen_coords_1
+silly_x
+silly_y
