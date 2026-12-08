@@ -1,0 +1,81 @@
+# ===========================================================================
+# .gitignore - BACKUP SCOPE FOR THIS PROJECT ONLY
+# ===========================================================================
+# This workspace is shared with unrelated work, and it holds several gigabytes
+# of things that must never be published:
+#   * the original game data and the 3DO SDK (copyrighted)
+#   * three copies of the Zig compiler (~6 GB)
+#   * build outputs and debug captures
+#
+# So the rules below work as a WHITELIST: everything is ignored by default, and
+# only this project's own source and documentation are re-included at the end.
+# If a file is not listed in the "RE-INCLUDED" section, it is not in the repo.
+# ===========================================================================
+
+# --- ignore everything at the top level -----------------------------------
+/*
+
+# --- then re-include this project -----------------------------------------
+!/.gitignore
+!/README.md
+!/RESTORE.md
+!/PORT_STATUS.md
+!/port/
+!/doc/
+!/dist/
+!/tools/
+
+# inside tools/, only the scripts are ours (the toolchains are not)
+/tools/*
+!/tools/*.py
+!/tools/*.md
+
+# ===========================================================================
+# Additional safety nets. These are redundant given the whitelist above, but
+# they protect against someone later loosening the rules above.
+# ===========================================================================
+
+# Game data and SDK - copyrighted, never publish
+sf/
+devkit/
+
+# Third-party emulator source (GPL, obtained separately)
+opera/
+
+# Compiler toolchains
+tools/tc/
+tools/zig-direction*/
+tools/zig-*/
+
+# Generated build trees and staging
+build3do/
+build_host/
+build_mips/
+build_opera/
+build_host_opera/
+
+# Debug captures and analysis logs
+analysis/
+*.bmp
+*.ppm
+cel14.bin
+cel14_plut.bin
+
+# Compiled binaries
+*.exe
+*.o
+*.so
+
+# Caches
+.zigcache/
+.zigcache-local/
+__pycache__/
+*.pyc
+
+# Never commit private keys
+.ssh/
+
+
+# Not part of this project
+
+# Local-only material, not part of this repository (kept out of git entirely)

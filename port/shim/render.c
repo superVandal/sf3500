@@ -1,0 +1,1265 @@
+/* ===================================================================
+ * render.c - DRAWING THE GAME
+ *
+ * IN PLAIN ENGLISH
+ * The 1995 game console had a dedicated graphics chip that turned sprite
+ * data into pixels. Modern machines have no such chip, so this file does that
+ * job in ordinary software:
+ *
+ *   1. It decodes the game's sprite images. Those images are compressed in a
+ *      peculiar 1990s format (runs of pixels, packed into individual bits),
+ *      so they must be unpacked and looked up in a 32-colour palette.
+ *   2. It works out where a 3D position lands on the flat screen - rotate by
+ *      the camera, then divide by distance so far things look smaller.
+ *   3. It copies the resulting pixels into the frame buffer (the block of
+ *      memory that becomes the visible picture).
+ *
+ * It also collects everything to be drawn into a "plot list" first, and draws
+ * that list afterwards. The original game works the same way: build the list,
+ * then let the graphics chip draw it. Drawing immediately instead is a mistake
+ * that looks fine until the frame is cleared, and then everything vanishes.
+ * =================================================================== */
+
+/* render.c - C implementations of the plotting assembly, one routine at a time.
+ *
+ * The plot code cannot be ported piecemeal from C: routines like
+ * rotate_node_x_y_z_camera return three values in r0-r2 and are called only
+ * from other assembly, so a C function cannot be dropped in underneath them.
+ * Each routine therefore moves together with its callers.
+ *
+ * This module starts with the simplest self-contained plotter, the space
+ * starfield.  It uses the game's own star table, camera matrix and perspective
+ * table, so the positions are the real ones; the dots are written straight
+ * into the screen bitmap rather than through the 3DO cel engine, which is a
+ * documented divergence until the cel path is ported too.
+ */
+#include <Portfolio.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+
+/* Count of ship cels queued this frame (diagnostic). */
+long sf_ship_cels;
+long sf_dbg_min = 0x7FFFFFFF;
+long sf_dbg_max = -0x7FFFFFFF;
+long sf_dbg_n;
+#include "SFlib/SF_Mission.h"
+#include "SFlib/Graphic_Struct.h"
+#include "SFlib/Ship_Struct.h"
+
+/* provided by shim_manual.c */
+extern unsigned short *sf_screen_pixels(long *w, long *h);
+extern void sf_dump_now(const char *path);
+extern Bitmap *sf_current_bitmap(void);
+
+extern long  camera_rotations[9];
+extern long *perspective_table;
+extern long *star_data;
+extern long  camera_x_velocity;
+extern long  camera_y_velocity;
+extern long  camera_z_velocity;
+extern long  camera_z_position;
+extern long  camera_x_rotation;
+extern long  camera_y_rotation;
+extern long  camera_z_rotation;
+
+/* These are assembly data exports.  setup_rotations()/setup_tables() would
+ * fill them; until those are ported they are zeroed placeholders, which makes
+ * the star plotter a no-op rather than a crash. */
+long  camera_rotations[9];
+long *perspective_table;
+long *star_data;
+
+extern long  cosine_table[2048];
+extern long  pex_table[16384];
+extern long  star_coords[];
+
+/* cosine_table also holds the sine table, starting 768 longs in
+ * (see sine_table = &cosine_table[256*3] in Global_2.h). */
+static long sf_cos(long a)
+{
+    return cosine_table[a & 1023];
+}
+
+static long sf_sin(long a)
+{
+    return cosine_table[768 + (a & 1023)];
+}
+
+static void sf_rot_x(long *x, long *y, long a)
+{
+    long c = sf_cos(a), s = sf_sin(a);
+    long ux = *x, uy = *y;
+    *x = (long)(((long long)ux * c - (long long)uy * s) >> 12);
+    *y = (long)(((long long)ux * s + (long long)uy * c) >> 12);
+}
+
+static void sf_rot_y(long *y, long *z, long a)
+{
+    long c = sf_cos(a), s = sf_sin(a);
+    long uy = *y, uz = *z;
+    *y = (long)(((long long)uy * c - (long long)uz * s) >> 12);
+    *z = (long)(((long long)uy * s + (long long)uz * c) >> 12);
+}
+
+/* rotate_coords_z rotates r0 and r2 (x and z), keeping y - not x and y. */
+static void sf_rot_z(long *x, long *z, long a)
+{
+    long c = sf_cos(a), s = sf_sin(a);
+    long ux = *x, uz = *z;
+    *x = (long)(((long long)ux * c - (long long)uz * s) >> 12);
+    *z = (long)(((long long)ux * s + (long long)uz * c) >> 12);
+}
+
+void setup_camera_rotations(void)
+{
+    long v[3];
+    int row;
+
+    for (row = 0; row < 3; row++) {
+        v[0] = (row == 0) ? 4096 : 0;
+        v[1] = (row == 1) ? 4096 : 0;
+        v[2] = (row == 2) ? 4096 : 0;
+
+        sf_rot_x(&v[0], &v[1], camera_x_rotation);
+        sf_rot_y(&v[1], &v[2], camera_y_rotation);
+        sf_rot_z(&v[0], &v[2], camera_z_rotation);
+
+        camera_rotations[row * 3 + 0] = v[0];
+        camera_rotations[row * 3 + 1] = v[1];
+        camera_rotations[row * 3 + 2] = v[2];
+    }
+}
+
+/* Build the fixed-point cosine table.  Layout: [0..1023] is cos for angles
+ * 0..1023 (1024 = full circle), [1024..2047] repeats it, because sine_table is
+ * &cosine_table[768] and sin(a) = cos(a - 256).
+ *
+ * Computed here with a Taylor series so no libm dependency is needed on the
+ * cross target. */
+static void sf_build_cosine(void)
+{
+    int i;
+
+    if (cosine_table[0] == 4096 && cosine_table[256] == 0)
+        return;   /* already built */
+
+    for (i = 0; i < 1024; i++) {
+        double a = (double)i * 2.0 * 3.14159265358979323846 / 1024.0;
+        double x, term, sum;
+        int k;
+
+        /* range-reduce to [-pi, pi] for the series */
+        while (a > 3.14159265358979323846)
+            a -= 2.0 * 3.14159265358979323846;
+
+        x = a * a;
+        term = 1.0;
+        sum = 1.0;
+        for (k = 1; k < 20; k++) {
+            term *= -x / (double)((2 * k - 1) * (2 * k));
+            sum += term;
+        }
+        cosine_table[i] = (long)(sum * 4096.0 + (sum < 0 ? -0.5 : 0.5));
+        cosine_table[i + 1024] = cosine_table[i];
+    }
+}
+
+/* machine_code_constants() publishes the C tables to the assembly globals.
+ * Only the ones the ported renderer needs are wired so far. */
+void machine_code_constants(void *memptrRaw)
+{
+    void **memptr = (void **)memptrRaw;
+
+    if (!memptr)
+        return;
+    perspective_table = (long *)memptr[1];   /* &pex_table   */
+    star_data = (long *)memptr[12];          /* &star_coords */
+    sf_build_cosine();
+}
+
+void setup_rotations(void)
+{
+    setup_camera_rotations();
+    if (!perspective_table)
+        perspective_table = pex_table;
+    if (getenv("SF_TRACE")) {
+        static int once;
+        if (!once) {
+            once = 1;
+            printf("SETUP: cos[0]=%ld rot=%ld,%ld,%ld %ld,%ld,%ld %ld,%ld,%ld camrot=%ld,%ld,%ld\n",
+                   (long)cosine_table[0],
+                   (long)camera_rotations[0], (long)camera_rotations[1], (long)camera_rotations[2],
+                   (long)camera_rotations[3], (long)camera_rotations[4], (long)camera_rotations[5],
+                   (long)camera_rotations[6], (long)camera_rotations[7], (long)camera_rotations[8],
+                   (long)camera_x_rotation, (long)camera_y_rotation, (long)camera_z_rotation);
+            fflush(NULL);
+        }
+    }
+}
+
+#define SF_STAR_COUNT 128
+
+/* Fixed-point 3x3 rotation, matching rotate_node_x_y_z_camera's arithmetic:
+ * products and the accumulator wrap at 32 bits, result shifted right by 12. */
+static void sf_rot_camera(long x, long y, long z, long out[3])
+{
+    unsigned long m0 = (unsigned long)camera_rotations[0];
+    unsigned long m1 = (unsigned long)camera_rotations[1];
+    unsigned long m2 = (unsigned long)camera_rotations[2];
+    unsigned long m3 = (unsigned long)camera_rotations[3];
+    unsigned long m4 = (unsigned long)camera_rotations[4];
+    unsigned long m5 = (unsigned long)camera_rotations[5];
+    unsigned long m6 = (unsigned long)camera_rotations[6];
+    unsigned long m7 = (unsigned long)camera_rotations[7];
+    unsigned long m8 = (unsigned long)camera_rotations[8];
+    unsigned long ux = (unsigned long)x;
+    unsigned long uy = (unsigned long)y;
+    unsigned long uz = (unsigned long)z;
+
+    /* Products and accumulation wrap at 32 bits like the ARM's mul/mla, but
+     * the final scale is an *arithmetic* shift - shifting the wrapped unsigned
+     * value would turn every negative coordinate into a huge positive one. */
+    int32_t s0, s1, s2;
+
+    s0 = (int32_t)(uint32_t)(m0 * ux + m1 * uy + m2 * uz);
+    s1 = (int32_t)(uint32_t)(m3 * ux + m4 * uy + m5 * uz);
+    s2 = (int32_t)(uint32_t)(m6 * ux + m7 * uy + m8 * uz);
+
+    out[0] = (long)(s0 >> 12);
+    out[1] = (long)(s1 >> 12);
+    out[2] = (long)(s2 >> 12);
+}
+
+/* The game calls arm_random() to place stars, planets, ground objects and
+ * scores.  Left as a stub returning 0, every object gets identical "random"
+ * values, which is why all 128 stars collapsed onto one pixel. */
+long arm_random(void)
+{
+    static unsigned long seed = 0x2545F491UL;
+
+    seed = seed * 1103515245UL + 12345UL;
+    return (long)((seed >> 16) & 0x7FFF);
+}
+
+/* Incremented once per frame that actually plotted something; the frame
+ * capture waits for this so it never photographs mission-setup frames. */
+int sf_render_frames;
+
+/* ------------------------------------------------------------------ */
+/* game cel file conversion                                            */
+/*                                                                    */
+/* Cels/Game.<planet> is 3DO big-endian data.  The port must convert  */
+/* it or the sprite offset table reads as garbage: entry 17 came back  */
+/* as 135200768 = 0x080F0000, which byte-swapped is 3848 - a perfectly */
+/* valid offset.  Layout: a table of byte offsets (entry 0 points just */
+/* past the table), then per sprite a PIXC word and a flags word.      */
+/* ------------------------------------------------------------------ */
+
+static unsigned long sf_bswap32(unsigned long v)
+{
+    return ((v & 0xFFUL) << 24) | ((v & 0xFF00UL) << 8) |
+           ((v >> 8) & 0xFF00UL) | ((v >> 24) & 0xFFUL);
+}
+
+static unsigned short sf_bswap16(unsigned short v)
+{
+    return (unsigned short)((v << 8) | (v >> 8));
+}
+
+static long sf_cel_count;
+static long *sf_cel_table;
+
+void sf_fix_gamecels(char *base)
+{
+    long *tab = (long *)base;
+    long first, count, i;
+
+    if (!base)
+        return;
+
+    if (getenv("SF_TRACE")) {
+        const unsigned char *b = (const unsigned char *)base;
+        printf("GAMECEL raw: %02x %02x %02x %02x %02x %02x %02x %02x\n",
+               b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
+        fflush(NULL);
+    }
+
+    first = (long)sf_bswap32((unsigned long)tab[0]);
+    if (first <= 0 || first > (1 << 20))
+        return;
+
+    count = first / 4;
+    if (count <= 0 || count > 512) {
+        printf("CELCONV: implausible table size %ld\n", count);
+        fflush(NULL);
+        return;
+    }
+
+    sf_cel_count = count;
+    sf_cel_table = tab;
+
+    for (i = 0; i < count; i++)
+        tab[i] = (long)sf_bswap32((unsigned long)tab[i]);
+
+    /* Convert each sprite header: PIXC then flags. */
+    for (i = 0; i < count; i++) {
+        long off = tab[i];
+        long *hdr;
+        if (off <= 0 || off > (8 << 20))
+            continue;
+        hdr = (long *)(base + off);
+        hdr[0] = (long)sf_bswap32((unsigned long)hdr[0]);
+        hdr[1] = (long)sf_bswap32((unsigned long)hdr[1]);
+    }
+
+    printf("CELCONV: converted %ld sprite entries (table %ld bytes)\n",
+           count, first);
+    fflush(NULL);
+}
+/* ------------------------------------------------------------------ */
+/* cel engine                                                          */
+/*                                                                    */
+/* CCB layout and flag values come from the SDK's graphics_ccb.h.      */
+/* This implements the common case: an unrotated, unscaled cel at an   */
+/* absolute position, either 16-bit direct or 8-bit with a PLUT.       */
+/* Rotation/scaling (ccb_HDX/HDY/VDX/VDY) is not applied yet.          */
+/* ------------------------------------------------------------------ */
+
+#define SF_CCB_LAST   0x40000000u
+#define SF_CCB_SPABS  0x10000000u
+#define SF_CCB_PPABS  0x08000000u
+#define SF_CCB_LDSIZE 0x04000000u
+#define SF_CCB_LDPLUT 0x00800000u
+
+extern void *LookupItem(long item);
+
+/* 3DO packed cel decoder, per the SDK's cel source data spec:
+ *
+ *   Each row begins on a word boundary.  Word 0 holds, in bits 25-16, the
+ *   offset (in words, minus 2) to the next row; bits 15-0 are the first two
+ *   bytes of the packet stream.  Packets are bit-packed MSB-first:
+ *     01 PACK_LITERAL   6-bit count(+1), then count pixels
+ *     11 PACK_REPEAT    6-bit count(+1), then one pixel
+ *     10 PACK_TRANSPARENT 6-bit count(+1), no pixel data
+ *     00 PACK_EOL       end of row
+ */
+typedef struct {
+    const unsigned char *base;
+    long bitpos;          /* bits from base */
+} sf_bitstream;
+
+static unsigned long sf_bits(sf_bitstream *bs, int n)
+{
+    unsigned long v = 0;
+    int i;
+    for (i = 0; i < n; i++) {
+        long byte = (bs->bitpos + i) >> 3;
+        int bit = 7 - (int)((bs->bitpos + i) & 7);
+        v = (v << 1) | ((bs->base[byte] >> bit) & 1);
+    }
+    bs->bitpos += n;
+    return v;
+}
+
+static void sf_blit_ccb_coded(unsigned short *dst, long bw, long bh,
+                              long x, long y, long w, long h,
+                              const unsigned char *src,
+                              const unsigned short *plut,
+                              long src_len)
+{
+    static const int bpp_table[8] = { 0, 1, 2, 4, 6, 8, 16, 0 };
+    unsigned long pre0;
+    int bits, offset_bytes;
+    const unsigned char *rows;
+    long row, row_at;
+
+    if (!src || !plut || src_len < 8)
+        return;
+
+    /* PRE0 leads the source data when CCBPRE is clear (it is clear here). */
+    pre0 = ((unsigned long)src[0] << 24) | ((unsigned long)src[1] << 16) |
+           ((unsigned long)src[2] << 8) | (unsigned long)src[3];
+    bits = bpp_table[pre0 & 7];
+    if (bits == 0)
+        return;
+    if (pre0 & 0x10)                 /* UNCODED: not a paletted cel */
+        return;
+
+    offset_bytes = (bits >= 8) ? 2 : 1;
+    rows = src + 4;
+    row_at = 0;
+
+    for (row = 0; row < h && row_at >= 0 && row_at + offset_bytes + 8 <= src_len;
+         row++) {
+        unsigned long offset;
+        long bitpos, linerem, guard;
+
+        if (bits >= 8) {
+            offset = (((unsigned long)rows[row_at] << 8) |
+                      rows[row_at + 1]) & 0x3FF;
+        } else {
+            offset = rows[row_at];
+        }
+
+        bitpos = (row_at + offset_bytes) * 8;
+        linerem = w;
+        guard = 0;
+
+        while (linerem > 0 && guard++ < 8192 && (bitpos >> 3) + 8 < src_len) {
+            unsigned long type, count, idx;
+            long k;
+
+            type = 0;
+            for (k = 0; k < 2; k++) {
+                long b = bitpos + k;
+                type = (type << 1) | ((rows[b >> 3] >> (7 - (b & 7))) & 1);
+            }
+            bitpos += 2;
+            if (type == 0)           /* EOL */
+                break;
+
+            count = 0;
+            for (k = 0; k < 6; k++) {
+                long b = bitpos + k;
+                count = (count << 1) | ((rows[b >> 3] >> (7 - (b & 7))) & 1);
+            }
+            bitpos += 6;
+            count += 1;
+
+            if (type == 2) {         /* transparent run */
+                linerem -= (long)count;
+                if (linerem < 0)
+                    linerem = 0;
+                continue;
+            }
+
+            if (type == 1) {         /* literal run */
+                for (k = 0; k < (long)count && linerem > 0; k++) {
+                    long b, dx, dy;
+                    idx = 0;
+                    for (b = 0; b < bits; b++) {
+                        long bb = bitpos + b;
+                        idx = (idx << 1) |
+                              ((rows[bb >> 3] >> (7 - (bb & 7))) & 1);
+                    }
+                    bitpos += bits;
+                    dx = x + (w - linerem);
+                    dy = y + row;
+                    linerem--;
+                    if (dy >= 0 && dy < bh && dx >= 0 && dx < bw)
+                        dst[dy * bw + dx] = plut[idx & 31];
+                }
+            } else {                 /* repeat run */
+                long b;
+                unsigned short px;
+                idx = 0;
+                for (b = 0; b < bits; b++) {
+                    long bb = bitpos + b;
+                    idx = (idx << 1) |
+                          ((rows[bb >> 3] >> (7 - (bb & 7))) & 1);
+                }
+                bitpos += bits;
+                px = plut[idx & 31];
+                for (k = 0; k < (long)count && linerem > 0; k++) {
+                    long dx = x + (w - linerem);
+                    long dy = y + row;
+                    linerem--;
+                    if (dy >= 0 && dy < bh && dx >= 0 && dx < bw)
+                        dst[dy * bw + dx] = px;
+                }
+            }
+        }
+
+        row_at += (long)(offset + 2) * 4;
+    }
+}
+
+
+static void sf_blit_ccb_packed(unsigned short *dst, long bw, long bh,
+                               long x, long y, long w, long h,
+                               const unsigned char *src);
+
+static void sf_blit_ccb(Bitmap *bm, CCB *ccb)
+{
+    unsigned short *dst;
+    long bw, bh, x, y, w, h, row, col;
+    unsigned char *flags;
+
+    if (!bm || !bm->bm_Buffer || !ccb)
+        return;
+
+    dst = (unsigned short *)bm->bm_Buffer;
+    bw = bm->bm_Width;
+    bh = bm->bm_Height;
+
+    x = (long)ccb->ccb_XPos >> 16;   /* CCB positions are 16.16 fixed point */
+    y = (long)ccb->ccb_YPos >> 16;
+    w = ccb->ccb_Width;
+    h = ccb->ccb_Height;
+    flags = (unsigned char *)ccb->ccb_Flags;
+
+    if (w <= 0 || h <= 0 || w > 1024 || h > 1024)
+        return;
+
+    /* CCB bit 9 = PACKED: the source rows are RLE compressed.
+     * Gated: the decoder is new and currently destabilises the frame path,
+     * so the default stays on the previous behaviour until it is proven. */
+    if (ccb->ccb_Flags & 0x00000200u) {          /* PACKED */  /* PACKED */
+        sf_blit_ccb_coded(dst, bw, bh, x, y, w, h,
+                          (const unsigned char *)ccb->ccb_SourcePtr,
+                          (const unsigned short *)ccb->ccb_PLUTPtr,
+                          (long)ccb->ccb_PRE1);
+        return;
+    }
+
+    /* Text cels created by the shim have no pixel source yet; the 3DO would
+     * draw them through its own cel engine.  Skip anything that cannot be a
+     * real software cel rather than dereferencing a wild pointer. */
+    if (!ccb->ccb_SourcePtr)
+        return;
+
+    if (ccb->ccb_Flags & SF_CCB_LDPLUT) {
+        unsigned char *src = (unsigned char *)ccb->ccb_SourcePtr;
+        unsigned short *plut = (unsigned short *)ccb->ccb_PLUTPtr;
+
+        if (!src || !plut)
+            return;
+        for (row = 0; row < h; row++) {
+            long dy = y + row;
+            if (dy < 0 || dy >= bh)
+                continue;
+            for (col = 0; col < w; col++) {
+                long dx = x + col;
+                unsigned char idx;
+                if (dx < 0 || dx >= bw)
+                    continue;
+                idx = src[row * w + col];
+                if (idx == 0)
+                    continue;            /* index 0 is transparent */
+                dst[dy * bw + dx] = plut[idx];
+            }
+        }
+    } else {
+        unsigned short *src = (unsigned short *)ccb->ccb_SourcePtr;
+        const unsigned char *srcb = (const unsigned char *)ccb->ccb_SourcePtr;
+
+        if (!src)
+            return;
+        for (row = 0; row < h; row++) {
+            long dy = y + row;
+            if (dy < 0 || dy >= bh)
+                continue;
+            for (col = 0; col < w; col++) {
+                long dx = x + col;
+                unsigned short p;
+                if (dx < 0 || dx >= bw)
+                    continue;
+                p = (unsigned short)((srcb[(row * w + col) * 2] << 8) | srcb[(row * w + col) * 2 + 1]);
+                if (p == 0)
+                    continue;
+                dst[dy * bw + dx] = p;
+            }
+        }
+    }
+    (void)flags;
+}
+
+/* 3DO packed (RLE) cel rows.  Format per the 3DO file spec, as implemented by
+ * ScummVM's Cel3DODecoder: each row starts with a big-endian word giving the
+ * row length, then lead bytes whose top two bits select the operation:
+ *   0 = end of row, 1 = copy N+1 RGB555 pixels, 2 = N+1 black pixels,
+ *   3 = repeat the next RGB555 pixel N+1 times. */
+static void sf_blit_ccb_packed(unsigned short *dst, long bw, long bh,
+                               long x, long y, long w, long h,
+                               const unsigned char *src)
+{
+    const unsigned char *p = src;
+    long row;
+
+    if (!p)
+        return;
+
+    for (row = 0; row < h; row++) {
+        long linecomprem, linerem;
+        int stop = 0;
+
+        linecomprem = ((long)((p[0] << 8) | p[1]) + 2) * 4 - 2;
+        p += 2;
+        if (linecomprem < 0 || linecomprem > 8192)
+            return;
+        linerem = w;
+
+        while (linerem > 0 && linecomprem > 0 && !stop) {
+            unsigned char lead = *p++;
+            long count = (lead & 0x3F) + 1;
+            linecomprem--;
+
+            switch (lead >> 6) {
+            case 0:
+                stop = 1;
+                break;
+            case 1:
+                while (count-- > 0 && linerem > 0 && linecomprem > 0) {
+                    unsigned short px = (unsigned short)((p[0] << 8) | p[1]);
+                    long dy = y + row, dx = x + (w - linerem);
+                    p += 2;
+                    linecomprem -= 2;
+                    linerem--;
+                    if (dy >= 0 && dy < bh && dx >= 0 && dx < bw)
+                        dst[dy * bw + dx] = px;
+                }
+                break;
+            case 2:
+                while (count-- > 0 && linerem > 0) {
+                    long dy = y + row, dx = x + (w - linerem);
+                    linerem--;
+                    if (dy >= 0 && dy < bh && dx >= 0 && dx < bw)
+                        dst[dy * bw + dx] = 0;
+                }
+                break;
+            case 3: {
+                unsigned short px = (unsigned short)((p[0] << 8) | p[1]);
+                p += 2;
+                linecomprem -= 2;
+                while (count-- > 0 && linerem > 0) {
+                    long dy = y + row, dx = x + (w - linerem);
+                    linerem--;
+                    if (dy >= 0 && dy < bh && dx >= 0 && dx < bw)
+                        dst[dy * bw + dx] = px;
+                }
+                break;
+            }
+            }
+        }
+
+        if (linecomprem > 0)
+            p += linecomprem;
+    }
+}
+
+Err DrawCels(Item bitmapItem, CCB *celList)
+{
+    Bitmap *bm = (Bitmap *)LookupItem((long)bitmapItem);
+    CCB *ccb = celList;
+    if (getenv("SF_TRACE")) {
+        printf("DRAWCELS item=%ld bm=%p ccb=%p\n", (long)bitmapItem,
+               (void *)bm, (void *)ccb);
+        fflush(NULL);
+    }
+    long guard = 0;
+
+    {
+        static int shown;
+        long count = 0;
+        CCB *walk = celList;
+        while (walk && count < 200) { count++; walk = walk->ccb_NextPtr; }
+        if (getenv("SF_TRACE") && shown < 3) {
+            shown++;
+            printf("DRAWCELS chain=%ld first flags=%08lx w=%ld h=%ld src=%p\n",
+                   count, (unsigned long)celList->ccb_Flags,
+                   (long)celList->ccb_Width, (long)celList->ccb_Height,
+                   (void *)celList->ccb_SourcePtr);
+            fflush(NULL);
+        }
+    }
+
+    while (ccb) {
+        sf_blit_ccb(bm, ccb);
+        if (ccb->ccb_Flags & SF_CCB_LAST)
+            break;
+        ccb = ccb->ccb_NextPtr;
+        if (++guard > 4096) {
+            printf("HANG: DrawCels chain exceeded 4096\n");
+            fflush(NULL);
+            break;
+        }
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* cel creation                                                        */
+/*                                                                    */
+/* arm_addgamecel() builds a CCB for one of the game's built-in sprite */
+/* types.  The layout it reads is cel_celdata (SF_Celutils.h): the      */
+/* field offsets here match the assembly's (plotlist at 36, shade at    */
+/* 40, cel_game at 64).                                               */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+    long temp_cels;
+    long x_pos0, y_pos0, x_pos1, y_pos1, x_pos2, y_pos2, x_pos3, y_pos3;
+    CCB **plotlist;
+    long shade;
+    char *cel_palette;
+    char *cel_creation;
+    char *cels4x4;
+    char *cel_list16;
+    char *cel_list32;
+    char *cel_game;
+    char *cel_map512;
+    char *cel_map128;
+    char *cache_lookup;
+    char *cache_free;
+    long cache_freecount;
+    char *screen_address0;
+    char *screen_address1;
+    char *cel_map32;
+    char *cel_codedpalette;
+    char *pad;
+} sf_celdata;
+
+#define SF_CEL_MAXHOLD 256
+
+void arm_addgamecel(sf_celdata *cq, long sprite, long xscale, long yscale)
+{
+    if (getenv("SF_TRACE")) {
+        printf("ADDGAMECEL cq=%p sprite=%ld\n", (void *)cq, (long)sprite);
+        fflush(NULL);
+    }
+    char *base, *data;
+    long offset, pixc, flags;
+    CCB *ccb;
+
+    if (!cq || !cq->cel_game || !cq->plotlist)
+        return;
+    if (sprite < 0 || (sf_cel_count > 0 && sprite >= sf_cel_count))
+        return;
+    if (cq->temp_cels >= SF_CEL_MAXHOLD) {
+        printf("WARN: cel list full\n");
+        return;
+    }
+
+    base = cq->cel_game;
+    if (getenv("SF_TRACE")) {
+        printf("ADDGAMECEL base=%p sprite=%ld\n", (void *)base, (long)sprite);
+        fflush(NULL);
+    }
+    offset = ((long *)base)[sprite];
+    if (offset <= 0 || offset > (8 << 20)) {
+        /* Not a plausible byte offset into the sprite blob.  The real cel
+         * path sets this table up elsewhere; refuse rather than fault. */
+        if (getenv("SF_TRACE")) {
+            printf("ADDGAMECEL bad offset=%ld sprite=%ld\n", (long)offset,
+                   (long)sprite);
+            fflush(NULL);
+        }
+        return;
+    }
+    data = base + offset;
+
+    pixc = ((long *)data)[0];
+    flags = (long)((unsigned int)((unsigned long *)data)[1]);
+    data += 8;                       /* past the PIXC and flags words */
+
+    ccb = cq->plotlist[cq->temp_cels];
+    cq->temp_cels++;
+
+    ccb->ccb_PIXC = (u32)pixc;
+    ccb->ccb_Flags = (u32)flags;
+
+    if (flags & (1 << 23)) {         /* cel carries its own PLUT */
+        ccb->ccb_SourcePtr = (CelData *)(data + 64);
+        ccb->ccb_PLUTPtr = data;
+    } else {
+        ccb->ccb_SourcePtr = (CelData *)data;
+    }
+
+
+
+    if (getenv("SF_TRACE")) {
+        long *src = (long *)ccb->ccb_SourcePtr;
+        static int dumped;
+        printf("CEL %ld pixc=%08lx flags=%08lx src=%p\n",
+               (long)sprite, (unsigned long)pixc, (unsigned long)flags,
+               (void *)src);
+        if (!dumped && sprite == 14 && src) {
+            unsigned char *b = (unsigned char *)src;
+            int k;
+            dumped = 1;
+            printf("CELDUMP:");
+            for (k = 0; k < 96; k++)
+                printf(" %02x", b[k]);
+            printf("\n");
+        }
+        fflush(NULL);
+    }
+
+    /* The packed decoder needs the sprite's byte length to bound row offsets;
+     * the sprite table gives it exactly (next entry - this entry).  Packed cels
+     * do not use PRE1, so stash it there. */
+    if (sf_cel_table && sf_cel_count > 0 && sprite + 1 < sf_cel_count)
+        ccb->ccb_PRE1 = (u32)(sf_cel_table[sprite + 1] - offset);
+    else
+        ccb->ccb_PRE1 = (u32)(4096 - offset);
+
+    ccb->ccb_XPos = (cq->x_pos0 + 160) << 16;
+    ccb->ccb_YPos = (cq->y_pos0 + 120) << 16;
+
+    ccb->ccb_HDX = xscale << 10;
+    ccb->ccb_HDY = 0;
+    ccb->ccb_VDX = 0;
+    ccb->ccb_VDY = yscale << 6;
+    ccb->ccb_HDDX = 0;
+    ccb->ccb_HDDY = 0;
+}
+
+/* cel_celdata control block shared with the game (SF_Celutils.c) */
+extern char cel_quad[];
+
+extern long planet_1_x_pos, planet_1_y_pos, planet_1_z_pos;
+extern long planet_2_x_pos, planet_2_y_pos, planet_2_z_pos;
+
+static void sf_plot_planet(long px_, long py_, long pz_, long ref)
+{
+    long r[3], persp, sx, sy;
+    sf_celdata *cq = (sf_celdata *)cel_quad;
+
+    sf_rot_camera(px_, py_, pz_, r);
+
+    if (getenv("SF_TRACE")) {
+        static int n;
+        if (n++ < 6) {
+            printf("PLANET in=%ld,%ld,%ld r=%ld,%ld,%ld\n", (long)px_, (long)py_,
+                   (long)pz_, (long)r[0], (long)r[1], (long)r[2]);
+            fflush(NULL);
+        }
+    }
+
+    if (r[1] < 8192)
+        return;
+
+    persp = perspective_table[(r[1] & ~63L) >> 4];
+    sx = (long)(((long long)r[0] * persp) >> 16);
+    sy = (long)(((long long)r[2] * persp) >> 16);
+
+    if (sx > 320 || sx < -320 || sy > 240 || sy < -240)
+        return;
+
+    cq->x_pos0 = sx;
+    cq->y_pos0 = sy;
+    cq->shade = 12;
+    arm_addgamecel(cq, ref, 1024, 1024);
+
+    /* The game's temporary CCBs leave Width/Height unset because the 3DO cel
+     * engine derives size from the cel data; a software blitter needs them.
+     * PLANET_SIZE (48) is the game's own on-screen planet size. */
+    if (cq->temp_cels > 0 && cq->plotlist) {
+        CCB *c = cq->plotlist[cq->temp_cels - 1];
+        if (c) {
+            c->ccb_Width = 48;
+            c->ccb_Height = 48;
+        }
+    }
+
+    if (getenv("SF_TRACE")) {
+        static int n;
+        if (n++ < 4) {
+            printf("PLANET ref=%ld r=%ld,%ld,%ld scr=%ld,%ld cels=%ld\n",
+                   ref, (long)r[0], (long)r[1], (long)r[2],
+                   (long)sx, (long)sy, (long)cq->temp_cels);
+            fflush(NULL);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* entity plotting                                                      */
+/*                                                                      */
+/* machine_code_land_plot() walks the z-sorted plot list built by        */
+/* draw_land() and projects every entity.  The 3DO hardware rasterised   */
+/* it; here each entity becomes a cel on the same list.                  */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+    long distance;
+    void *graphic_address;
+    long ref;
+    void *next_address;
+} sf_zsort_item;
+
+extern sf_zsort_item *sf_zsort_bucket(long idx);
+
+extern long camera_x_position, camera_y_position, camera_z_position;
+
+
+/* graphics_details starts with clip_size, score, graphic_adr (offset 8). */
+static long sf_ship_sprite(long ship_type)
+{
+    long *details;
+
+    (void)ships_adr;
+    (void)details;
+    /* The ship type is itself the game sprite number used by arm_addgamecel. */
+    if (ship_type < 0 || ship_type > 255)
+        return -1;
+    return ship_type;
+}
+
+void machine_code_land_plot(void)
+{
+    extern char cel_quad[];
+    sf_celdata *cq = (sf_celdata *)cel_quad;
+    long bucket;
+
+    sf_ship_cels = 0;
+    {
+        static int done;
+        done = 0;
+    }
+    if (!cq || !cq->plotlist)
+        return;
+
+    if (getenv("SF_TRACE")) {
+        static int shown;
+        if (!shown) {
+            shown = 1;
+            printf("LANDPLOT: ships_adr=%p persp=%p cels=%ld\n",
+                   (void *)ships_adr, (void *)perspective_table,
+                   (long)cq->temp_cels);
+            fflush(NULL);
+        }
+    }
+    for (bucket = 127; bucket >= 0; bucket--) {
+        sf_zsort_item *item = sf_zsort_bucket(bucket);
+        long guard = 0;
+
+        while (item && guard++ < 512) {
+
+            if (item->ref == 0 && item->graphic_address) {
+                ship_stack *ship = (ship_stack *)item->graphic_address;
+                long type = ship->type;
+                long sprite = sf_ship_sprite(type);
+                long wx = ship->x_pos, wy = ship->y_pos, wz = ship->z_pos;
+                long rel[3], persp, sx, sy, r4, clip;
+
+                if (getenv("SF_TRACE")) {
+                    static int shown;
+                    if (!shown) {
+                        shown = 1;
+                        printf("SHIPDBG type=%ld sprite=%ld pos=%ld,%ld,%ld cam=%ld,%ld,%ld\n",
+                               (long)type, (long)sprite,
+                               (long)wx, (long)wy, (long)wz,
+                               (long)camera_x_position, (long)camera_y_position,
+                               (long)camera_z_position);
+                        fflush(NULL);
+                    }
+                }
+                if (sprite >= 0 && sprite < sf_cel_count && cq->temp_cels < SF_CEL_MAXHOLD) {
+                    /* Positions are wide fixed point: the original shifts by 12
+                     * after subtracting the camera, before rotating. */
+                    /* plot_ship: x' = (x - camx) >> 12, y' = (y - camy) >> 12,
+                     * but z' = (camz - z) >> 12 - the z axis is reversed. */
+                    rel[0] = (long)((int32_t)((uint32_t)(wx - camera_x_position)) >> 12);
+                    rel[1] = (long)((int32_t)((uint32_t)(wy - camera_y_position)) >> 12);
+                    rel[2] = (long)((int32_t)((uint32_t)(camera_z_position - wz)) >> 12);
+                    sf_rot_camera(rel[0], rel[1], rel[2], rel);
+
+                    /* Each ship type has a clip size: how far behind
+                     * the camera it may be and still be drawn. */
+                    clip = 0;
+                    if (sf_dbg_min > rel[1]) sf_dbg_min = rel[1];
+                    if (sf_dbg_max < rel[1]) sf_dbg_max = rel[1];
+                    sf_dbg_n++;
+                    if (ships_adr && type >= 0 && type <= 255)
+                        clip = ((long *)ships_adr)[type * 16];
+
+                    if (getenv("SF_TRACE")) {
+                        static int shown;
+                        if (shown < 6) {
+                            shown++;
+                            printf("SHIPCULL type=%ld sprite=%ld rel=%ld,%ld,%ld clip=%ld r4=%ld\n",
+                                   (long)type, (long)sprite,
+                                   (long)rel[0], (long)rel[1], (long)rel[2],
+                                   (long)clip, (long)(rel[1] + (clip >> 12)));
+                            fflush(NULL);
+                        }
+                    }
+                    /* plot_ship's rule: r4 = depth + clip>>12; draw when
+                     * r4 >= 0 and |x| <= r4 and |z| <= r4. */
+                    r4 = rel[1] + (clip >> 12);
+                    if (r4 >= 0 && perspective_table &&
+                        (rel[0] < 0 ? -rel[0] : rel[0]) <= r4 &&
+                        (rel[2] < 0 ? -rel[2] : rel[2]) <= r4) {
+                        long ad = rel[1] < 0 ? -rel[1] : rel[1];
+                        persp = perspective_table[(ad & ~63L) >> 4];
+                        sx = (long)(((long long)rel[0] * persp) >> 16);
+                        sy = (long)(((long long)rel[2] * persp) >> 16);
+                        if (sx >= -200 && sx <= 200 && sy >= -160 && sy <= 160) {
+                            cq->x_pos0 = sx;
+                            cq->y_pos0 = sy;
+                            cq->shade = 12;
+                            arm_addgamecel(cq, sprite, 1024, 1024);
+                            sf_ship_cels++;
+
+                        }
+                    }
+                }
+            }
+            item = (sf_zsort_item *)item->next_address;
+        }
+    }
+
+    if (getenv("SF_TRACE")) {
+        static int shown;
+        if (shown < 3) {
+            shown++;
+            printf("LANDPLOT: queued %ld ship cels (list now %ld) depth min=%ld max=%ld n=%ld\n",
+                   sf_ship_cels, (long)cq->temp_cels,
+                   (long)sf_dbg_min, (long)sf_dbg_max, (long)sf_dbg_n);
+            sf_dbg_min = 0x7FFFFFFF;
+            sf_dbg_max = -0x7FFFFFFF;
+            sf_dbg_n = 0;
+            fflush(NULL);
+        }
+    }
+}
+
+void plot_planets(void)
+{
+    if (getenv("SF_PLANETTEST")) {
+        /* Put a planet dead ahead so it survives the cull, whatever the
+         * camera is doing - verifies the cel path with real content. */
+        sf_plot_planet(0, 16384, 0, 14);
+        return;
+    }
+    sf_plot_planet(planet_1_x_pos, planet_1_y_pos, planet_1_z_pos, 14);
+    sf_plot_planet(planet_2_x_pos, planet_2_y_pos, planet_2_z_pos, 15);
+}
+
+/* Stars must be emitted as cels: draw_frame only builds a plot list, and the
+ * frame is cleared after it, so immediate pixel writes are erased.  The list is
+ * drawn later by DrawCels during screen_update. */
+extern char cel_quad[];
+
+static void sf_add_dot_cel(long x, long y)
+{
+    static unsigned char dot[2] = { 0xFF, 0xFF };   /* one RGB555 white pixel */
+    static CCB ccb_template;
+    sf_celdata *cq = (sf_celdata *)cel_quad;
+    CCB *ccb;
+
+    if (!cq->plotlist || cq->temp_cels >= SF_CEL_MAXHOLD)
+        return;
+
+    ccb = cq->plotlist[cq->temp_cels];
+    if (!ccb)
+        return;
+
+    memset(&ccb_template, 0, sizeof ccb_template);
+    ccb_template.ccb_Flags = 0x10000000u | 0x04000000u;  /* SPABS | LDSIZE */
+    ccb_template.ccb_SourcePtr = (CelData *)dot;
+    ccb_template.ccb_Width = 1;
+    ccb_template.ccb_Height = 1;
+    {
+        CCB *next = ccb->ccb_NextPtr;   /* preset by cel_initialise: keep the chain */
+        *ccb = ccb_template;
+        ccb->ccb_NextPtr = next;
+    }
+    ccb->ccb_XPos = x << 16;
+    ccb->ccb_YPos = y << 16;
+
+    cq->temp_cels++;
+}
+
+/* Debug: draw a grid of game sprites through the real cel decoder, to check
+ * that it handles more than the one planet sprite.  SF_SHEET=1. */
+void sf_draw_sprite_sheet(void)
+{
+    extern char cel_quad[];
+    sf_celdata *cq = (sf_celdata *)cel_quad;
+    char *base = cq->cel_game;
+    long *tab = (long *)base;
+    int i;
+
+    if (!base || !cq->plotlist || sf_cel_count <= 0)
+        return;
+
+    for (i = 0; i < 48 && i < sf_cel_count; i++) {
+        long off = tab[i];
+        long next = (i + 1 < sf_cel_count) ? tab[i + 1] : off + 1024;
+        unsigned long flags;
+        CCB *ccb, *saved_next;
+
+        if (off <= 0 || off >= (1 << 20))
+            continue;
+        if (cq->temp_cels >= SF_CEL_MAXHOLD)
+            break;
+        ccb = cq->plotlist[cq->temp_cels];
+        if (!ccb)
+            break;
+
+        /* sf_fix_gamecels already converted these words: do not swap again. */
+        flags = (unsigned long)(*(long *)(base + off + 4));
+
+        saved_next = ccb->ccb_NextPtr;
+        memset(ccb, 0, sizeof *ccb);
+        ccb->ccb_NextPtr = saved_next;
+        ccb->ccb_Flags = (u32)flags;
+        ccb->ccb_SourcePtr = (CelData *)(base + off + 8 + 64);
+        ccb->ccb_PLUTPtr = base + off + 8;
+        ccb->ccb_Width = 48;
+        ccb->ccb_Height = 48;
+        ccb->ccb_PRE1 = (u32)(next - off);
+        ccb->ccb_XPos = (long)((i % 6) * 52) << 16;
+        ccb->ccb_YPos = (long)((i / 6) * 52) << 16;
+        cq->temp_cels++;
+    }
+    printf("SHEET: queued %ld cels\n", (long)cq->temp_cels);
+    fflush(NULL);
+}
+
+
+/* Debug: draw one game sprite at the centre of the screen, to identify it.
+ * Set SF_SPRITE=<n>. */
+void sf_draw_one_sprite(long n)
+{
+    extern char cel_quad[];
+    sf_celdata *cq = (sf_celdata *)cel_quad;
+    char *base = cq->cel_game;
+    long *tab = (long *)base;
+    long off, next;
+    CCB *ccb, *saved;
+
+    if (!base || !cq->plotlist || n < 0 || n >= sf_cel_count)
+        return;
+
+    off = tab[n];
+    next = (n + 1 < sf_cel_count) ? tab[n + 1] : off + 1024;
+    ccb = cq->plotlist[cq->temp_cels];
+    if (!ccb)
+        return;
+
+    saved = ccb->ccb_NextPtr;
+    memset(ccb, 0, sizeof *ccb);
+    ccb->ccb_NextPtr = saved;
+    ccb->ccb_Flags = (u32)(*(long *)(base + off + 4));
+    ccb->ccb_SourcePtr = (CelData *)(base + off + 8 + 64);
+    ccb->ccb_PLUTPtr = base + off + 8;
+    ccb->ccb_Width = 48;
+    ccb->ccb_Height = 48;
+    ccb->ccb_PRE1 = (u32)(next - off);
+    ccb->ccb_XPos = (long)(160 - 24) << 16;
+    ccb->ccb_YPos = (long)(120 - 24) << 16;
+    cq->temp_cels++;
+}
+
+static long atoi_sf(const char *s)
+{
+    long v = 0;
+    while (s && *s >= '0' && *s <= '9') {
+        v = v * 10 + (*s - '0');
+        s++;
+    }
+    return v;
+}
+
+/* Debug: draw one game sprite at the centre of the screen, to identify it.
+ * Set SF_SPRITE=<n>. */
+
+
+void plot_space_stars(void)
+{
+    if (getenv("SF_SPRITE")) {
+        static int done;
+        if (!done) {
+            done = 1;
+            sf_draw_one_sprite((long)atoi_sf(getenv("SF_SPRITE")));
+            sf_render_frames = 10;
+        }
+        return;
+    }
+    if (getenv("SF_SHEET")) {
+        static int done;
+        if (!done) { done = 1; sf_draw_sprite_sheet(); sf_render_frames = 10; }
+        return;
+    }
+    long w = 0, h = 0;
+    unsigned short *px = sf_screen_pixels(&w, &h);
+    long *star = star_data;
+    int i;
+    int plotted = 0;
+
+    if (!px || !star || !perspective_table)
+        return;
+
+    if (getenv("SF_TRACE")) {
+        printf("STARS: px=%p star=%p star0=%ld,%ld,%ld persp=%p\n",
+               (void *)px, (void *)star, (long)star[0], (long)star[1],
+               (long)star[2], (void *)perspective_table);
+        fflush(NULL);
+    }
+
+    for (i = 0; i < SF_STAR_COUNT; i++, star += 4) {        long x = star[0];
+        long y = star[1];
+        long z = star[2];
+        long ref = star[3];
+        long r[3];
+        long persp, sx, sy;
+
+        x += camera_x_velocity >> 14;
+        y += camera_y_velocity >> 14;
+        z -= camera_z_velocity >> 14;
+
+        /* wrap to 16 bits, then bias to signed range (as the assembly does) */
+        x = (long)((unsigned long)x & 0xFFFF);
+        y = (long)((unsigned long)y & 0xFFFF);
+        z = (long)((unsigned long)z & 0xFFFF);
+        star[0] = x;
+        star[1] = y;
+        star[2] = z;
+
+        r[0] = x - (1 << 15);
+        r[1] = y - (1 << 15);
+        r[2] = z - (1 << 15);
+
+        sf_rot_camera(r[0], r[1], r[2], r);
+
+        if (r[1] < 1024)                 /* behind the camera */
+            continue;
+
+        persp = perspective_table[(r[1] & ~63L) >> 4];
+        sx = (long)(((long long)r[0] * persp) >> 16);
+        sy = (long)(((long long)r[2] * persp) >> 16);
+
+        if (sx > 180 || sx < -180 || sy > 140 || sy < -140)
+            continue;
+
+        /* 0,0 is screen centre */
+        sx += w / 2;
+        sy += h / 2;
+        if (sx < 1 || sy < 1 || sx >= w - 1 || sy >= h - 1)
+            continue;
+
+        if (getenv("SF_TRACE") && plotted == 0) {
+            printf("STARS: in=%ld,%ld,%ld rot=%ld,%ld,%ld r=%ld,%ld,%ld persp=%ld\n",
+                   (long)x, (long)y, (long)z,
+                   (long)camera_rotations[0], (long)camera_rotations[1],
+                   (long)camera_rotations[2],
+                   (long)r[0], (long)r[1], (long)r[2], (long)persp);
+            fflush(NULL);
+        }
+
+        {
+            (void)ref;
+            sf_add_dot_cel(sx, sy);
+            plotted++;
+        }
+    }
+    if (getenv("SF_TRACE")) {
+        static int once;
+        printf("STARS: plotted=%d\n", plotted);
+        fflush(NULL);
+        if (!once && plotted > 0) {
+            once = 1;
+            sf_dump_now("staronly.bmp");
+        }
+    }
+    if (plotted > 0)
+        sf_render_frames++;
+
+    /* Self-test: blit a synthetic 16x16 cel so the blitter is exercised
+     * independently of the not-yet-ported cel creation path. */
+
+}
