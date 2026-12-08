@@ -79,3 +79,7 @@ __pycache__/
 # Not part of this project
 
 # Local-only material, not part of this repository (kept out of git entirely)
+
+# Local credential cache - never commit
+.git-credentials
+
