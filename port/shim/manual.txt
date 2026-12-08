@@ -83,3 +83,4 @@ graphic_rotated_coords_1
 graphic_screen_coords_1
 silly_x
 silly_y
+plot_graphic_links

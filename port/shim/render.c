@@ -1180,6 +1180,7 @@ static long atoi_sf(const char *s)
  * the port has one owner for them. */
 char *graphic_start_adr;
 long silly_x, silly_y;
+static Bitmap *sf_plot_target;   /* test hook; NULL = live screen */
 
 long *graphic_rotated_coords_1;
 long *graphic_screen_coords_1;
@@ -1308,6 +1309,180 @@ void sf_rotate_node_test(void)
                 mv[3] == 0 && mv[4] == 512 && mv[5] == 0 &&
                 mv[6] == 0 && mv[7] == 0 && mv[8] == 512) ? "PASS" : "FAIL");
     }
+    fflush(NULL);
+}
+
+#define SF_POLY_CLIP_DIST 1280
+
+/* Fill a convex quad given four screen-space corners.  This stands in for the
+ * polygon part of the cel engine, which the 3DO did in hardware. */
+static void sf_fill_quad(Bitmap *bm, long *xs, long *ys, unsigned short colour)
+{
+    long top = ys[0], bot = ys[0];
+    long i, y;
+    unsigned short *buf;
+
+    if (!bm || !bm->bm_Buffer)
+        return;
+    buf = (unsigned short *)bm->bm_Buffer;
+
+    for (i = 1; i < 4; i++) {
+        if (ys[i] < top) top = ys[i];
+        if (ys[i] > bot) bot = ys[i];
+    }
+    if (top < 0) top = 0;
+    if (bot > bm->bm_Height - 1) bot = bm->bm_Height - 1;
+
+    for (y = top; y <= bot; y++) {
+        long left = -1, right = -1;
+        for (i = 0; i < 4; i++) {
+            long j = (i + 1) & 3;
+            long y1 = ys[i], y2 = ys[j];
+            long x1 = xs[i], x2 = xs[j];
+            long x;
+
+            if ((y1 <= y && y2 > y) || (y2 <= y && y1 > y)) {
+                x = x1 + (long)(((long long)(y - y1) * (x2 - x1)) / (y2 - y1));
+                if (left < 0 || x < left) left = x;
+                if (right < 0 || x > right) right = x;
+            }
+        }
+        if (left < 0)
+            continue;
+        if (left < 0) left = 0;
+        if (right > bm->bm_Width - 1) right = bm->bm_Width - 1;
+        for (i = left; i <= right; i++)
+            buf[y * bm->bm_Width + i] = colour;
+    }
+}
+
+/* plot_graphic_links: draw the visible quad faces of a graphic.
+ *
+ * Link record layout (20 bytes each): four 32-bit node indices, then a flag
+ * byte at offset 16.  A face is skipped when any of its nodes is closer than
+ * POLY_CLIP_DIST, and when it faces away from the camera.
+ *
+ * Simplification: the assembly has an elaborate clipping path for faces that
+ * cross the near plane; this version culls them instead.  That loses geometry
+ * very close to the camera but cannot corrupt anything. */
+void plot_graphic_links(unsigned char *links)
+{
+    long count, n;
+    unsigned char *p;
+    long *rot = graphic_rotated_coords_1;
+    long *scr = graphic_screen_coords_1;
+    /* Normally the live screen bitmap; a test can point it elsewhere. */
+    Bitmap *bm = sf_plot_target ? sf_plot_target : sf_current_bitmap();
+
+    if (!links || !rot || !scr || !bm)
+        return;
+
+    count = *(long *)links;
+    p = links + 4;
+
+    for (n = 0; n < count; n++, p += 20) {
+        long i0 = *(long *)(p + 0);
+        long i1 = *(long *)(p + 4);
+        long i2 = *(long *)(p + 8);
+        long i3 = *(long *)(p + 12);
+        unsigned char flag = p[16];
+        long xs[4], ys[4];
+        long ax, ay, bx, by;
+
+        if (flag >= 248)               /* special-cased in the original */
+            continue;
+
+        /* Depth test: all four corners must be beyond the clip distance. */
+        if (rot[i0 * 4 + 1] < SF_POLY_CLIP_DIST ||
+            rot[i1 * 4 + 1] < SF_POLY_CLIP_DIST ||
+            rot[i2 * 4 + 1] < SF_POLY_CLIP_DIST ||
+            rot[i3 * 4 + 1] < SF_POLY_CLIP_DIST)
+            continue;
+
+        xs[0] = scr[i0 * 2 + 0]; ys[0] = scr[i0 * 2 + 1];
+        xs[1] = scr[i1 * 2 + 0]; ys[1] = scr[i1 * 2 + 1];
+        xs[2] = scr[i2 * 2 + 0]; ys[2] = scr[i2 * 2 + 1];
+        xs[3] = scr[i3 * 2 + 0]; ys[3] = scr[i3 * 2 + 1];
+
+        /* Back-face rejection: sign of the cross product of the first two
+         * edges, the same test the assembly performs. */
+        ax = xs[1] - xs[0];
+        ay = ys[1] - ys[0];
+        bx = xs[2] - xs[1];
+        by = ys[2] - ys[1];
+        if (ax * by - ay * bx >= 0)
+            continue;
+
+        /* Offset into screen space (0,0 is the centre) and draw. */
+        {
+            long i;
+            for (i = 0; i < 4; i++) {
+                xs[i] += (long)bm->bm_Width / 2;
+                ys[i] += (long)bm->bm_Height / 2;
+            }
+        }
+        sf_fill_quad(bm, xs, ys, 0x7BEF);   /* mid grey */
+    }
+}
+
+/* Self-test: fabricate one visible quad and check that pixels appear.
+ * SF_LINKTEST=1 */
+void sf_plot_links_test(void)
+{
+    static long rot[16 * 4];
+    static long scr[16 * 2];
+    static unsigned char links[24];
+    static Bitmap bm;
+    static unsigned short pixels[64 * 64];
+    long i, drawn = 0;
+
+    for (i = 0; i < 16 * 4; i++) rot[i] = 0;
+    for (i = 0; i < 16 * 2; i++) scr[i] = 0;
+    for (i = 0; i < 64 * 64; i++) pixels[i] = 0;
+
+    /* Four nodes, all comfortably in front of the camera. */
+    for (i = 0; i < 4; i++)
+        rot[i * 4 + 1] = 5000;
+
+    /* A 20x20 square wound so the cross product is negative. */
+    scr[0] = -10; scr[1] = -10;
+    scr[2] = -10; scr[3] =  10;
+    scr[4] =  10; scr[5] =  10;
+    scr[6] =  10; scr[7] = -10;
+
+    memset(links, 0, sizeof links);
+    *(long *)links = 1;           /* one link */
+    *(long *)(links + 4) = 0;     /* node 0 */
+    *(long *)(links + 8) = 1;
+    *(long *)(links + 12) = 2;
+    *(long *)(links + 16) = 3;
+
+    memset(&bm, 0, sizeof bm);
+    bm.bm_Width = 64;
+    bm.bm_Height = 64;
+    bm.bm_Buffer = (ubyte *)pixels;
+
+    {
+        long *saved_rot = graphic_rotated_coords_1;
+        long *saved_scr = graphic_screen_coords_1;
+        graphic_rotated_coords_1 = rot;
+        graphic_screen_coords_1 = scr;
+        sf_plot_target = &bm;
+        plot_graphic_links(links);
+        sf_plot_target = NULL;
+        graphic_rotated_coords_1 = saved_rot;
+        graphic_screen_coords_1 = saved_scr;
+    }
+
+    for (i = 0; i < 64 * 64; i++)
+        if (pixels[i] != 0)
+            drawn++;
+
+    /* The square spans -10..10 inclusive horizontally, so 21 columns, and the
+     * scanline rule excludes the bottom edge, so 20 rows: 420 pixels.  Both
+     * numbers follow from the fill convention, not from a guess. */
+    printf("LINKTEST drawn pixels = %ld (expect 420 = 21x20) %s\n",
+           drawn, (drawn == 420) ? "PASS" : "FAIL");
     fflush(NULL);
 }
 
@@ -1449,6 +1624,15 @@ void sf_rotate_graphic_test(void)
 
 void plot_space_stars(void)
 {
+    if (getenv("SF_LINKTEST")) {
+        static int done;
+        if (!done) {
+            done = 1;
+            sf_plot_links_test();
+            sf_render_frames = 10;
+        }
+        return;
+    }
     if (getenv("SF_SHIPTEST")) {
         static int done;
         if (!done) {
