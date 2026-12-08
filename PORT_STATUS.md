@@ -1886,8 +1886,41 @@ What this does *not* prove: that the emulator runs the game at a playable
 speed, or that the launcher and config behave on the TreeFrogUI desktop. Those
 need the device.
 
+## Round 80: the polygon wiring is now fully specified
+
+Traced the last unknown: how a plot style reaches the link data.
+
+```
+plot_graphic_style_0:
+    r0 = graphic_start_adr
+    r12 = [r0 + 28]; r12 += r0        ; vector checks
+    test_these_vectors
+    plot_poly_group_0/1/2 selected by plot_group_mask
+
+plot_poly_group_0:
+    r1 = [r0 + 0]                     ; offset to this group's link data
+    if (r1 == 0) return               ; no polys in this group
+    plot_graphic_links(r0 + r1)
+```
+
+So the complete per-ship sequence is now known end to end:
+
+1. `graphic = ships_data[type * 64 + 8]` (the `graphic_adr` field)
+2. `graphic_start_adr = graphic`
+3. `sf_setup_ship_rotations(ship, move)` -> nine movement words
+4. centre point from the ship's projected position
+5. `rotate_graphic(move, centre)` -> rotated nodes into
+   `graphic_rotated_coords_1`, then `do_perspective` fills
+   `graphic_screen_coords_1`
+6. `offset = *(long*)graphic`; if non-zero,
+   `plot_graphic_links(graphic + offset)`
+
+Every one of those pieces is implemented and individually verified except step
+4, the centre point. That is the one thing left before ships can be drawn.
+
 ## Immediate next steps
 
-1. **User: test `dist/starfighter/` on the device.**
-2. `rotate_graphic` - foundation of the polygon path for ships.
-3. `plot_graphic_links` and the plot styles.
+1. Determine the centre-point convention from `plot_ship` (`plot_graphic_x_pos`).
+2. Wire steps 1-6 into `machine_code_land_plot`, replacing the current
+   ships-as-cels code path.
+3. **User: test `dist/starfighter/` on the device.**
