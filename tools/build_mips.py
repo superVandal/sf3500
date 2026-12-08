@@ -89,7 +89,10 @@ def main():
         return 0 if not fails else 1
 
     exe = OUT / "starfighter"
-    cmd = [str(ZIG), "cc", "-target", TARGET, "-o", str(exe), *[str(o) for o in objs]]
+    # -s strips debug info: useless on the device, and Zig was emitting over
+    # a megabyte of it, tripling the binary size.
+    cmd = [str(ZIG), "cc", "-target", TARGET, "-s", "-o", str(exe),
+           *[str(o) for o in objs]]
     p = subprocess.run(cmd, capture_output=True, text=True, errors="replace",
                        env=env())
     if p.returncode != 0:
