@@ -1840,10 +1840,32 @@ land equivalent). This is a scope fact, not a bug.
 The device package was rebuilt and verified in the same round: the emulator core
 (878,912 bytes) and `dist/starfighter/` (880,026 bytes total) are current.
 
+## Round 72: sizing the polygon pipeline
+
+Measured the routines ships actually need, from `Plot_Graphic.s`:
+
+| routine | source line | approx. size |
+|---|---|---|
+| `rotate_graphic` | 802 | ~300 lines |
+| `setup_ship_rotations` | 1109 | ~180 lines |
+| `plot_graphic_links` | 1984 | **~680 lines** |
+| `plot_graphic_style_0..3` | 2670+ | small each |
+
+So roughly **1,200 lines of assembly** stand between the current picture
+(starfield + planets) and ships. At the pace of the cel work, that is on the
+order of 15-20 rounds, and it is the single largest remaining piece.
+
+`rotate_graphic` itself is understandable: nine movement words describe how the
+x, y and z planes move, and per-node bytes say how to shift and add them to a
+centre point. The data format is documented in the routine's own header
+comment, which is a good sign it can be ported faithfully rather than guessed.
+
+Also finished this round: removed four abandoned experiment switches from
+`render.c` (`SF_TRANSPOSE`, `SF_NEGDEPTH`, `SF_CELDUMP`, `SF_CELTEST`) so the
+file only contains code that is actually used. Both targets still build.
+
 ## Immediate next steps
 
-1. Polygon pipeline: `rotate_graphic`, `plot_graphic_links`, and the
-   `plot_style_list` routines. This is what puts ships on screen.
-2. Then smoke/laser plotting (same pipeline).
-3. **User: test `dist/starfighter/` on the device** - still the only route to a
-   playable game today, since the emulator core is complete and packaged.
+1. `rotate_graphic` - the foundation the rest of the polygon path needs.
+2. `plot_graphic_links` and the plot styles.
+3. **User: test `dist/starfighter/` on the device.**
