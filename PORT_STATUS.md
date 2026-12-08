@@ -1864,8 +1864,30 @@ Also finished this round: removed four abandoned experiment switches from
 `render.c` (`SF_TRANSPOSE`, `SF_NEGDEPTH`, `SF_CELDUMP`, `SF_CELTEST`) so the
 file only contains code that is actually used. Both targets still build.
 
+## Round 73: the device package is verified loadable
+
+Ran `tools/verify_so.py` against the packaged emulator core and it passes on
+every check that matters for the handheld:
+
+```
+machine   : MIPS  endian=LE  32-bit
+abiflags  : isa=32 rev=2  fp_abi=5 (FPXX)   <- matches the SF3500
+needed    : libc.so.6, libpthread.so.0
+VERSIONS  : every versioned import matches a version node in the sysroot
+device libc: defines up to GLIBC_2.19; core needs at most GLIBC_2.17
+MISSING   : none - every undefined symbol resolves in the device sysroot
+```
+
+So the shared object will load on the device's libc, uses the right floating
+point ABI, and has no unresolved dependencies. That removes the most common
+reason a cross-built library fails silently on a handheld.
+
+What this does *not* prove: that the emulator runs the game at a playable
+speed, or that the launcher and config behave on the TreeFrogUI desktop. Those
+need the device.
+
 ## Immediate next steps
 
-1. `rotate_graphic` - the foundation the rest of the polygon path needs.
-2. `plot_graphic_links` and the plot styles.
-3. **User: test `dist/starfighter/` on the device.**
+1. **User: test `dist/starfighter/` on the device.**
+2. `rotate_graphic` - foundation of the polygon path for ships.
+3. `plot_graphic_links` and the plot styles.
