@@ -43,6 +43,8 @@ long sf_ship_cels;
 long sf_quads_drawn;   /* diagnostic: quads filled this frame */
 long sf_ships_drawn;   /* diagnostic: ships plotted this frame */
 extern char *graphic_start_adr;   /* defined below, used above */
+long *graphic_rotated_coords_1;
+long *graphic_screen_coords_1;
 long sf_dbg_min = 0x7FFFFFFF;
 long sf_dbg_max = -0x7FFFFFFF;
 long sf_dbg_n;
@@ -184,6 +186,11 @@ void machine_code_constants(void *memptrRaw)
         return;
     perspective_table = (long *)memptr[1];   /* &pex_table   */
     star_data = (long *)memptr[12];          /* &star_coords */
+    /* The polygon path writes its rotated nodes here and reads the projected
+     * screen coordinates back; without these the rotation and the link plotter
+     * both bail out.  See setup_tables' memptr assignments. */
+    graphic_rotated_coords_1 = (long *)memptr[10];   /* &graphic_rotated_coords */
+    graphic_screen_coords_1 = (long *)memptr[11];    /* &graphic_screen_coords  */
     sf_build_cosine();
 }
 
@@ -1186,8 +1193,6 @@ char *graphic_start_adr;
 long silly_x, silly_y;
 static Bitmap *sf_plot_target;   /* test hook; NULL = live screen */
 
-long *graphic_rotated_coords_1;
-long *graphic_screen_coords_1;
 
 /* do_perspective: project a list of rotated 3D nodes to 2D screen coords.
  * Each node occupies 4 longs (x, y, z, spare) in both source and destination,
@@ -1217,8 +1222,6 @@ void do_perspective(long *src, long *pex, long *dst, long count)
 }
 
 
-extern long *graphic_rotated_coords_1;
-extern long *graphic_screen_coords_1;
 extern void do_perspective(long *src, long *pex, long *dst, long count);
 
 /* rotate_node_by_ship: rotate a vector first by the ship's own attitude,
@@ -1395,6 +1398,23 @@ void plot_graphic_links(unsigned char *links)
 
         if (flag >= 248)               /* special-cased in the original */
             continue;
+
+        if (getenv("SF_TRACE")) {
+            static int shown;
+            if (shown < 4) {
+                shown++;
+                printf("LINKFACE n=%ld idx=%ld,%ld,%ld,%ld depths=%ld,%ld,%ld,%ld\n",
+                       (long)n, (long)i0, (long)i1, (long)i2, (long)i3,
+                       (long)rot[i0 * 4 + 1], (long)rot[i1 * 4 + 1],
+                       (long)rot[i2 * 4 + 1], (long)rot[i3 * 4 + 1]);
+                printf("LINKFACE scr = %ld,%ld %ld,%ld %ld,%ld %ld,%ld\n",
+                       (long)scr[i0 * 2], (long)scr[i0 * 2 + 1],
+                       (long)scr[i1 * 2], (long)scr[i1 * 2 + 1],
+                       (long)scr[i2 * 2], (long)scr[i2 * 2 + 1],
+                       (long)scr[i3 * 2], (long)scr[i3 * 2 + 1]);
+                fflush(NULL);
+            }
+        }
 
         /* Depth test: all four corners must be beyond the clip distance. */
         if (rot[i0 * 4 + 1] < SF_POLY_CLIP_DIST ||
