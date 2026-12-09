@@ -179,10 +179,22 @@ static int16_t input_state_cb(unsigned port, unsigned device, unsigned index, un
    if (id == RETRO_DEVICE_ID_JOYPAD_START && f >= 300 && f < 900 && (f % 30) < 5)
       return 1;
 
-   /* select "PLAY GAME" and hold it long enough for the menu to accept it.
-    * The menu only appears around frame 2000, so anything earlier is ignored. */
-   if (id == RETRO_DEVICE_ID_JOYPAD_A && f >= 2600)
-      return 1;
+   /* After the menu appears (~frame 2000), cycle through every face button and
+    * START so we do not depend on guessing which one the menu wants. Each is
+    * held for 8 frames every 120. */
+   if (f >= 2600)
+   {
+      unsigned slot = (f / 120) % 5;
+      unsigned phase = f % 120;
+      if (phase < 8)
+      {
+         if (slot == 0 && id == RETRO_DEVICE_ID_JOYPAD_A) return 1;
+         if (slot == 1 && id == RETRO_DEVICE_ID_JOYPAD_B) return 1;
+         if (slot == 2 && id == RETRO_DEVICE_ID_JOYPAD_Y) return 1;
+         if (slot == 3 && id == RETRO_DEVICE_ID_JOYPAD_START) return 1;
+         if (slot == 4 && id == RETRO_DEVICE_ID_JOYPAD_X) return 1;
+      }
+   }
 
    /* acknowledge any briefing / "press start" screen after that */
    if (id == RETRO_DEVICE_ID_JOYPAD_START && f >= 2900 && f < 3100)
