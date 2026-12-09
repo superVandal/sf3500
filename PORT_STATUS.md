@@ -2433,9 +2433,56 @@ a space mission.  Forcing `planet_info.space_mission = 0` makes the game take
 the land code path, but the camera stays where the space mission put it, so this
 is a renderer exercise rather than a playable ground mission.
 
+## Rounds 1-7 of the "runnable on the SF3500" goal
+
+**Framebuffer output (item 1) - done.** `port/shim/fbdev.c` presents finished
+frames to `/dev/fb0`, scaling 320x240 to the 854x480 panel by a whole number:
+2x gives 640x480, filling the height with equal black bars at the sides.
+Stretching to full width would distort a 4:3 picture, and these panels are not
+fast enough to want a half-pixel resample in software.
+
+Verified without a panel by `SF_FB_FILE` (sink to a file) and `SF_FB_PANEL`
+(run the device's scaler against that file): 179-189 frames of 854x480, decoded
+and inspected. `doc/screenshot-native-scaled.png` is one.
+
+**Device build and packaging (item 1) - done.** `dist/starfighter-native/` holds
+the MIPS binary, launcher, port metadata and an empty `resources/`. No game data
+ships - the extracted tree is 439 MB and copyrighted.
+
+**Ground-level camera (item 2) - the view works, the mission does not.** The
+camera follows `view_ship->z_pos`, so from the attract demo (a space mission)
+the ground is always far below the viewport. `SF_SHIPALT` overrides the ship's
+altitude and the launcher sets it; at 16777216 the demo draws a mountain range.
+A real ground mission still needs the mission loader, which is stubbed assembly.
+
+**Terrain colour (found while doing item 2) - fixed.** Mountains were painted as
+water because the colour lookup computed its own height-map index and that
+disagreed with the one used to place the node. `fast_rotation` now records the
+height behind each node and the cell takes its colour from that.
+
+**Coarse level sizes (item 4) - read from the source, and it mattered.** The
+loop counters in Plot_Land.s are 32, 16 and 11 - 33, 17 and 12 nodes across -
+not the 9, 5 and 3 I had inferred. Correcting the first coarse level from 9x9 to
+17x17 removed the repeated-triangular artefact: cells had been spanning a
+different number of nodes from their neighbours. The guessed 5x5 and 3x3 levels
+are gone.
+
+The 12-node level is a "skip middle" variant that computes only its far left and
+right columns, because the middle is covered by the finer grids. It is not
+implemented, and deliberately not guessed.
+
+**Music (item 3) - answered: the demo does not play it.** Counting the audio
+graph settles it: 7 instruments (one `mixer8x2.dsp` output plus six
+`varmono8.dsp` voice players), 14 samples loaded, 6 voice starts. Music would
+need two further instruments (`music_sampler` and `music_output`), and neither
+is loaded, so nothing in the attract demo starts music.
+
+That also means the music path is unexercised rather than broken: `SF_Music.c`
+loads and starts instruments exactly the way the sound effects do, through folio
+calls this port already implements and has verified.
+
 ## Immediate next steps
 
-1. Build the coarse landscape levels in `fast_rotation` so 1378 onward has data.
-2. Wire `SF_Music.c` to the mixer via the sampler instrument path.
-3. Give the native port a real ground mission, which is the only way the above
-   can be judged as gameplay rather than as a frame.
+1. The 12-node "skip middle" level, read rather than guessed.
+2. Music, if a scenario that plays it can be reached.
+3. A real ground mission, which needs the mission loader.
