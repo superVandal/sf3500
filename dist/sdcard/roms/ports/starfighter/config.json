@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "starfighter",
+  "name": "Star Fighter 3000",
+  "launcher": "Star Fighter 3000.sh",
+  "launch": {
+    "type": "libretro",
+    "binary": "opera_libretro.so"
+  },
+  "required_file_sets": [
+    ["Star Fighter 3000.iso"],
+    ["Star Fighter 3000.cue", "Star Fighter 3000.bin"]
+  ],
+  "setup_guide": "docs/setup/starfighter.md",
+  "setup_guide_url": "https://github.com/tzubertowski/TreeFrogUI_PortsCollection/blob/main/docs/setup/starfighter.md"
+}

@@ -1,0 +1,3 @@
+Copy your Star Fighter 3000 disc image into this folder, named:
+    Star Fighter 3000.iso
+or a .cue file plus its .bin, or a .chd file.
