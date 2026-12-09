@@ -58,6 +58,37 @@ void rotate_graphic(long *move, long *centre);
 
 
 
+
+/* Clip a convex 2D polygon against one edge of the viewport.  axis 0 = x,
+ * axis 1 = y; ge selects "keep the side greater than the limit" or not. */
+static long sf_clip_one(long *xs, long *ys, long n,
+                        long *ox, long *oy,
+                        int axis, long limit, int ge)
+{
+    long m = 0, i;
+
+    for (i = 0; i < n; i++) {
+        long j = (i + 1) % n;
+        long a = axis ? ys[i] : xs[i];
+        long b = axis ? ys[j] : xs[j];
+        int ain = ge ? (a >= limit) : (a <= limit);
+        int bin = ge ? (b >= limit) : (b <= limit);
+
+        if (ain && m < 9) {
+            ox[m] = xs[i];
+            oy[m] = ys[i];
+            m++;
+        }
+        if (ain != bin && m < 9) {
+            double t = (double)(limit - a) / (double)(b - a);
+            ox[m] = xs[i] + (long)((double)(xs[j] - xs[i]) * t);
+            oy[m] = ys[i] + (long)((double)(ys[j] - ys[i]) * t);
+            m++;
+        }
+    }
+    return m;
+}
+
 void plot_graphic_links(unsigned char *links);
 
 
@@ -1496,53 +1527,64 @@ void plot_graphic_links(unsigned char *links)
             }
         }
 
-        /* Depth test: all four corners must be beyond the clip distance. */
-        if (rot[i0 * 4 + 1] < SF_POLY_CLIP_DIST ||
-            rot[i1 * 4 + 1] < SF_POLY_CLIP_DIST ||
-            rot[i2 * 4 + 1] < SF_POLY_CLIP_DIST ||
-            rot[i3 * 4 + 1] < SF_POLY_CLIP_DIST)
-            continue;
-
+        /* Project first, then clip in 2D.  Clipping in 3D at the near plane
+         * and projecting the result sends the new vertex to infinity, because
+         * the perspective factor at the plane is enormous. */
         {
-            /* Faces that cross the near plane are culled rather than clipped,
-             * so the survivors can still project far outside the screen.  Clamp
-             * their corners; without this they smear across the whole frame. */
-            long lim = 2000;
-            long v;
-            int k;
-            long ii[4];
-            ii[0] = i0; ii[1] = i1; ii[2] = i2; ii[3] = i3;
-            for (k = 0; k < 4; k++) {
-                v = scr[ii[k] * 2 + 0];
-                if (v > lim) v = lim;
-                if (v < -lim) v = -lim;
-                xs[k] = v;
-                v = scr[ii[k] * 2 + 1];
-                if (v > lim) v = lim;
-                if (v < -lim) v = -lim;
-                ys[k] = v;
-            }
-        }
+            long inx[4], iny[4], inz[4];
+            long xs2[10], ys2[10], tx[10], ty[10];
+            long n, i, halfw, halfh;
+            int all_behind = 1;
 
-        /* Back-face rejection: sign of the cross product of the first two
-         * edges, the same test the assembly performs. */
-        ax = xs[1] - xs[0];
-        ay = ys[1] - ys[0];
-        bx = xs[2] - xs[1];
-        by = ys[2] - ys[1];
-        if (ax * by - ay * bx >= 0)
-            continue;
+            inx[0] = rot[i0 * 4 + 0]; iny[0] = rot[i0 * 4 + 1]; inz[0] = rot[i0 * 4 + 2];
+            inx[1] = rot[i1 * 4 + 0]; iny[1] = rot[i1 * 4 + 1]; inz[1] = rot[i1 * 4 + 2];
+            inx[2] = rot[i2 * 4 + 0]; iny[2] = rot[i2 * 4 + 1]; inz[2] = rot[i2 * 4 + 2];
+            inx[3] = rot[i3 * 4 + 0]; iny[3] = rot[i3 * 4 + 1]; inz[3] = rot[i3 * 4 + 2];
 
-        /* Offset into screen space (0,0 is the centre) and draw. */
-        {
-            long i;
+            for (i = 0; i < 4; i++)
+                if (iny[i] >= SF_POLY_CLIP_DIST)
+                    all_behind = 0;
+            if (all_behind)
+                continue;
+
             for (i = 0; i < 4; i++) {
-                xs[i] += (long)bm->bm_Width / 2;
-                ys[i] += (long)bm->bm_Height / 2;
+                long y = iny[i], persp;
+                if (y < SF_POLY_CLIP_DIST)
+                    y = SF_POLY_CLIP_DIST;      /* clamp, never divide by ~0 */
+                persp = perspective_table[(y & ~63L) >> 4];
+                xs2[i] = (long)(((long long)inx[i] * persp) >> 16);
+                ys2[i] = (long)(((long long)inz[i] * persp) >> 16);
             }
+            n = 4;
+
+            halfw = (long)bm->bm_Width / 2;
+            halfh = (long)bm->bm_Height / 2;
+
+            n = sf_clip_one(xs2, ys2, n, tx, ty, 0, -halfw, 1);
+            if (n < 3) continue;
+            n = sf_clip_one(tx, ty, n, xs2, ys2, 0, halfw, 0);
+            if (n < 3) continue;
+            n = sf_clip_one(xs2, ys2, n, tx, ty, 1, -halfh, 1);
+            if (n < 3) continue;
+            n = sf_clip_one(tx, ty, n, xs2, ys2, 1, halfh, 0);
+            if (n < 3) continue;
+
+            /* Back-face rejection on the clipped outline. */
+            ax = xs2[1] - xs2[0];
+            ay = ys2[1] - ys2[0];
+            bx = xs2[2] - xs2[1];
+            by = ys2[2] - ys2[1];
+            if (ax * by - ay * bx >= 0)
+                continue;
+
+            for (i = 0; i < n; i++) {
+                xs2[i] += halfw;
+                ys2[i] += halfh;
+            }
+
+            sf_fill_poly(bm, xs2, ys2, n, 0x7BEF);
+            sf_quads_drawn++;
         }
-        sf_fill_poly(bm, xs, ys, 4, 0x7BEF);   /* mid grey */
-        sf_quads_drawn++;
     }
 }
 
