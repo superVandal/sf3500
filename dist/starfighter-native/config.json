@@ -1,0 +1,11 @@
+{
+  "name": "Star Fighter 3000 (native)",
+  "description": "Native port of Star Fighter 3000. Runs the game's own code instead of emulating a 3DO. Work in progress: renders landscape and sprites, plays sound, but does not yet run a real ground mission.",
+  "author": "port built from the released game sources",
+  "version": "0.1",
+  "launch": "run.sh",
+  "icon": "icon.png",
+  "required_file_sets": [
+    "resources/SF_Resources"
+  ]
+}

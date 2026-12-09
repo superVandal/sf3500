@@ -1,0 +1,38 @@
+Star Fighter 3000 - native port
+================================
+
+This runs the game's own code on the handheld, instead of emulating a 3DO as
+the emulator port does.  That makes it faster and it is the more interesting
+piece of work, but it is NOT yet a complete game.
+
+What works
+----------
+  landscape      ground, hills and water drawn from the game's height map
+  sprites        planets, starfield and the game's sprites
+  ships          fuselage, wings and per-face shading
+  sound          the game's samples load and mix
+
+What does not
+-------------
+  missions       the port runs the attract demo, which is a space mission,
+                 with the landscape path forced on.  It cannot yet start a
+                 real ground mission.
+  music          untested
+  horizon        the coarsest landscape levels are approximated
+
+Installing
+----------
+1. Copy this whole folder to:  <SD card>/roms/ports/starfighter-native/
+2. Copy the SF_Resources folder from your own Star Fighter 3000 disc into:
+       <SD card>/roms/ports/starfighter-native/resources/SF_Resources/
+   This package ships no game data - only code.
+3. Start it from TreeFrogUI under Games -> Ports.
+
+If you would rather not extract files from the disc, use the emulator port in
+the sibling "starfighter" folder instead: it reads a disc image directly and
+plays the whole game, at about 12 fps.
+
+Building
+--------
+    python tools/build_mips.py
+    python tools/package_native.py

@@ -53,6 +53,32 @@ landscape goes to screen 1.
 The terrain gap is why the emulator port above is the one to use: it runs the
 game's own land renderer and shows missions over ground correctly.
 
+## Installing the native port
+
+`dist/starfighter-native/` is the native port packaged for the card:
+
+```
+bin/starfighter      the MIPS binary
+run.sh               launcher
+config.json          TreeFrogUI metadata
+resources/           put your own game data here
+```
+
+Copy the folder to `<SD>/roms/ports/starfighter-native/`, then copy the
+`SF_Resources` folder from your own disc into
+`<SD>/roms/ports/starfighter-native/resources/SF_Resources/`.  This package
+ships **no game data** - only code - because the data is copyrighted.
+
+If extracting from the disc is unwelcome, use the emulator port instead: it
+reads a disc image directly and plays the whole game.
+
+Rebuild it with:
+
+```powershell
+python tools/build_mips.py
+python tools/package_native.py
+```
+
 ## Native audio
 
 The native port mixes its own sound.  `port/shim/audio.c` is a 16-voice mixer
