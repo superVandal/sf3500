@@ -42,6 +42,9 @@
 long sf_ship_cels;
 long sf_quads_drawn;   /* diagnostic: quads filled this frame */
 long sf_rej_behind, sf_rej_clip, sf_rej_back;   /* rejection counts */
+long sf_rej_flag;   /* faces skipped by the flag >= 248 test */
+long sf_iter;       /* loop iterations in the current call */
+long sf_filled;     /* faces that reached the filler this call */
 long sf_ships_drawn;   /* diagnostic: ships plotted this frame */
 extern char *graphic_start_adr;   /* defined below, used above */
 long *graphic_rotated_coords_1;
@@ -1523,6 +1526,10 @@ void sf_flush_quads(void)
 void plot_graphic_links(unsigned char *links)
 {
     long count, n;
+    /* The face loop needs its own counter: the clipping code below
+     * reuses n for the vertex count, and sharing one variable silently
+     * ended the loop after the first face. */
+    long fi;
     unsigned char *p;
     long *rot = graphic_rotated_coords_1;
     long *scr = graphic_screen_coords_1;
@@ -1533,6 +1540,9 @@ void plot_graphic_links(unsigned char *links)
         return;
 
     count = *(long *)links;
+    sf_iter = 0;
+    sf_filled = 0;
+    sf_rej_behind = sf_rej_clip = sf_rej_back = sf_rej_flag = 0;
     p = links + 4;
 
     if (getenv("SF_ONESHIP")) {
@@ -1550,17 +1560,20 @@ void plot_graphic_links(unsigned char *links)
         }
     }
 
-    for (n = 0; n < count; n++, p += 20) {
+    for (fi = 0; fi < count; fi++, p += 20) {
         long i0 = *(long *)(p + 0);
         long i1 = *(long *)(p + 4);
         long i2 = *(long *)(p + 8);
         long i3 = *(long *)(p + 12);
         unsigned char flag = p[16];
+        sf_iter++;
         long xs[4], ys[4];
         long ax, ay, bx, by;
 
-        if (flag >= 248)               /* special-cased in the original */
+        if (flag >= 248) {             /* special-cased in the original */
+            sf_rej_flag++;
             continue;
+        }
 
         if (getenv("SF_TRACE")) {
             static int shown;
@@ -1636,11 +1649,11 @@ void plot_graphic_links(unsigned char *links)
                 }
             }
             n = sf_clip_one(xs2, ys2, n, tx, ty, 0, -halfw, 1);
-            if (n < 3) continue;
+            if (n < 3) { sf_rej_clip++; continue; }
             n = sf_clip_one(tx, ty, n, xs2, ys2, 0, halfw, 0);
-            if (n < 3) continue;
+            if (n < 3) { sf_rej_clip++; continue; }
             n = sf_clip_one(xs2, ys2, n, tx, ty, 1, -halfh, 1);
-            if (n < 3) continue;
+            if (n < 3) { sf_rej_clip++; continue; }
             n = sf_clip_one(tx, ty, n, xs2, ys2, 1, halfh, 0);
             if (n < 3) { sf_rej_clip++; continue; }
 
@@ -1661,15 +1674,16 @@ void plot_graphic_links(unsigned char *links)
 
             sf_fill_poly(bm, xs2, ys2, n, 0x7BEF);
             sf_quads_drawn++;
+            sf_filled++;
         }
 
     if (getenv("SF_TRACE")) {
         static int shown2;
         if (shown2 < 3) {
             shown2++;
-            printf("LINKSTATS total=%ld behind=%ld clip=%ld back=%ld drawn=%ld\n",
-                   (long)count, sf_rej_behind, sf_rej_clip, sf_rej_back,
-                   (long)sf_quads_drawn);
+            printf("LINKSTATS total=%ld fi=%ld iter=%ld filled=%ld behind=%ld clip=%ld back=%ld flag=%ld\n",
+                   (long)count, fi, sf_iter, sf_filled, sf_rej_behind, sf_rej_clip,
+                   sf_rej_back, sf_rej_flag);
             fflush(NULL);
         }
     }
@@ -1821,6 +1835,23 @@ void rotate_graphic(long *move, long *centre)
                 printf("NODES[%ld] = %ld,%ld,%ld\n", k,
                        (long)out[k * 4 + 0], (long)out[k * 4 + 1],
                        (long)out[k * 4 + 2]);
+            {
+                /* Full extent over every node, relative to the centre. */
+                long mnx = 0, mxx = 0, mny = 0, mxy = 0, mnz = 0, mxz = 0;
+                for (k = 0; k <= radar; k++) {
+                    long dx = out[k * 4 + 0] - centre[0];
+                    long dy = out[k * 4 + 1] - centre[1];
+                    long dz = out[k * 4 + 2] - centre[2];
+                    if (dx < mnx) mnx = dx;
+                    if (dx > mxx) mxx = dx;
+                    if (dy < mny) mny = dy;
+                    if (dy > mxy) mxy = dy;
+                    if (dz < mnz) mnz = dz;
+                    if (dz > mxz) mxz = dz;
+                }
+                printf("EXTENT nodes=%ld  x[%ld..%ld] y[%ld..%ld] z[%ld..%ld]\n",
+                       (long)(radar + 1), mnx, mxx, mny, mxy, mnz, mxz);
+            }
             fflush(NULL);
         }
     }
