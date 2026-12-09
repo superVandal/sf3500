@@ -2350,8 +2350,53 @@ grid out without a visible seam (`landscape_outer_loop_with_fix`).
 2. the 33x33 walk, or skip it
 3. the 17x17 walk with its edge fix, and the outer levels after it
 
+## Round 132: the terrain drawing pipeline, end to end
+
+Traced what `plot_land_section_3` consumes, because implementing it against a
+guess would repeat the ship mistakes.
+
+```
+rotate_land()                    Rotate_Land.c  - camera-relative setup, steps
+  -> fast_rotation()             nodes into rotated_coords[3200][3]
+  -> do_perspective()            projects them into screen_coords
+  -> plot_land_section_3()       fills the section's cells
+```
+
+`do_perspective` is already implemented and already used for the graphic path
+(Plot_Graphic.s:987), so it can project the land nodes the same way. The land
+plot then works entirely in screen space.
+
+`plot_land_section_3` in detail:
+
+```
+r0 = node index of the section's top-left corner
+r1 = land_x_pos, r2 = land_y_pos     (both ANDed with 252 before use)
+
+rotated_coords + r0*12 gives that node's three longs; y is at +4
+
+cull (cheap, before any pixel work):
+    node.y < 8192                       -> return
+    |node.x| >= node.y + 40960          -> return   (off the side)
+    |node.z| >= node.y                  -> return   (above or below)
+
+if node.y > 8192 the remaining three corners are assumed visible; otherwise
+they are checked as well (offsets +12, +17*12 in the node array, i.e. one node
+right and one row down - the grid is 17 wide).
+
+then it reads screen_coords, 8 bytes per node (a long x and a long y), and
+fills the 16x16 cells of the 17x17 grid.
+```
+
+Two details worth keeping:
+
+- the section grid is **17x17 nodes = 16x16 cells**, and `+17*12` in the node
+  array is one row down, so the row stride is 17 nodes;
+- `land_x_pos` and `land_y_pos` are masked with 252 - a multiple of four - so
+  sections align to the height map's coarser sampling.
+
 ## Immediate next steps
 
-1. Implement layers 1 and 2 in C, verify nodes land where expected.
-2. Add layer 3.
-3. Implement plot_land_section_3 and compare against the terrain reference.
+1. Project the land nodes with `do_perspective` in the `SF_LAND` path.
+2. Implement `plot_land_section_3`: the three cull tests, then fill the cells.
+3. Compare against doc/screenshot-terrain.png, expecting seams until the mid
+   grid edge fix and the exact sea table are in.
