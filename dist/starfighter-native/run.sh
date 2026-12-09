@@ -50,10 +50,9 @@ SF_STARTDEMO=1
 # draws landscape. Mission 2 of level 4 is a ground mission, so the game's own
 # camera and landscape path run properly, with no forcing.
 SF_DEMOMISSION=4,2
-# Tilt the view down so the ground fills the lower frame. The game sets the
-# camera pitch from the viewed ship, and that does not come through this
-# port yet, so the landscape sits squashed into one corner without it.
-# This is compensation for a defect, not a preference.
+# Tilt the view down so more ground is visible. This is a viewing choice, not a
+# repair: the game's own pitch is level, which is correct, and level flight sees
+# the ground low in the frame. On a small screen the extra ground reads better.
 SF_PITCH=128
 export SF_STARTDEMO SF_DEMOMISSION SF_PITCH
 

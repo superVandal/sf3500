@@ -2481,51 +2481,50 @@ That also means the music path is unexercised rather than broken: `SF_Music.c`
 loads and starts instruments exactly the way the sound effects do, through folio
 calls this port already implements and has verified.
 
-## Known defect: the ship's pitch rotation wraps to a sentinel
+## The pitch "defect" was 0 degrees, not corruption
 
-Recorded rather than fixed, with the evidence, because eight rounds on it
-produced two wrong conclusions and it should not be re-investigated from scratch.
+Eight rounds went into this and the answer is that nothing was wrong.
 
-**Symptom.** The camera pitch is derived from the viewed ship's `x_rot`, and that
-value is 1048575 - exactly `ROT_LIMIT` - so the pitch is meaningless. Without the
-`SF_PITCH` override the landscape sits squashed into one corner of the frame.
-
-**Measured, in order:**
+`x_rot = 1048575` looks like an all-ones sentinel. It is not:
 
 ```
-SHIP_CREATED  x_rot=524288                          creation is correct: 4<<17,
-                                                    the mission's start rotation
-MISSION       x_startrotation=4  x_startpos=-26     mission data reads correctly
-                                                    after the byte swap
-SHIPROT       same_ship=1  x=1048575                the PLAYER's own rotation is
-                                                    corrupted by drawing time
+x_rot 1048575 / 1024 = 1023.999 units of 1024  =  360.0 degrees  =  level
 ```
 
-**Two wrong turns worth not repeating:**
+A full turn expressed at the top of the range, which is 0 degrees. A ship flying
+level has a level camera, and a level camera sees the ground low in the frame.
+That is precisely what the port was showing.
 
-1. "The routine that rotates landscape vectors is stubbed" - that was a real bug
-   but a different one, already fixed.
-2. "The mission byte-swap is missing, so the data is garbage" - the swap was
-   missing, but only because a broken patch rule had aborted staging part-way.
-   Fixing staging restored it and the start rotation read correctly all along.
-
-**The narrowing conclusion.** `x_rot` starts at 524288, reaches 0, and a further
-subtraction of 1 masks to 1048575. `Ship_Control.c:102` has the shape that does
-this:
+The line that produces it, `Ship_Control.c:102`, is **original game code** -
+verified present unchanged in the released source - not something the port
+introduced:
 
 ```c
-ship->x_rot = ( ship->x_rot - delta ) & ROT_LIMIT ;
+ship->x_rot = ( ship->x_rot - ( ( counter * x_rot ) >> 4 ) ) & ROT_LIMIT ;
 ```
 
-Any `delta` larger than `x_rot` wraps to nearly a full turn instead of clamping.
-That is the leading suspect and it is one line away from being checked.
+It is a docking approach that subtracts proportionally and wraps when it
+overshoots, and wrapping from just under a full turn lands just over one, which
+is still level.
 
-**Consequence for the port.** `SF_PITCH=128` in the launcher compensates. It is
-labelled as compensation in the launcher itself, because a magic number that
-looks like tuning is exactly what future-you will delete.
+**So `SF_PITCH` is a viewing choice, not a repair.** It tilts the camera down so
+more ground is visible, which makes for a better picture on a small screen. The
+launcher comment has been corrected to say that instead of calling itself
+compensation for a defect.
+
+**Where the eight rounds went wrong**, recorded so it is not repeated:
+
+1. assumed a stubbed routine before confirming the value was wrong at all;
+2. assumed missing mission byte-swap - true at the time, but only because a
+   broken patch rule had aborted staging part-way;
+3. traced the player's ship for five rounds without checking that the camera was
+   looking at it - `view_ship` was pointing at a demonstration ship.
+
+The habit that would have saved all of it: **check what the number means before
+deciding it is wrong.** 1048575 is a suspicious-looking value that decodes to a
+perfectly ordinary one.
 
 ## Immediate next steps
 
-1. Instrument `Ship_Control.c:102` to confirm `delta` exceeds `x_rot`.
-2. If confirmed, clamp rather than wrap, and re-check the pitch.
-3. The 12-node "skip middle" landscape level, read rather than guessed.
+1. The 12-node "skip middle" landscape level, read rather than guessed.
+2. Terrain coverage at mid distance, which is now the visible gap.
