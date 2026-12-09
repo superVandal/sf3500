@@ -1249,6 +1249,8 @@ void machine_code_land_plot(void)
                         {
                             long before3 = sf_land_cells;
                             sf_land_section(1378, halfw, halfh, lbm, 0, 0, 9);
+                        sf_land_section(1459, halfw, halfh, lbm, 0, 0, 5);
+                        sf_land_section(1484, halfw, halfh, lbm, 0, 0, 3);
                             if (getenv("SF_TRACE")) {
                                 static int shc3;
                                 if (shc3 < 3) {
@@ -1917,6 +1919,57 @@ long fast_rotation(long *vars, long res)
             oz += vzp << 3;
             cx = (cx - 72) & 255;
             cy = (cy + 8) & 255;
+        }
+    }
+
+    /* ---- the remaining coarse levels -----------------------------------
+     * The assembly walks seven levels in all, each roughly half the resolution
+     * of the last and reaching further out.  These two continue the ladder from
+     * the 9x9 level at 1378: a 5x5 at 1459, then a 3x3 at 1484.  Each one takes
+     * its own five-word parameter group, so the pattern is the same walk with a
+     * larger step and a coarser height sample. */
+    {
+        static const long sizes[2] = { 5, 3 };
+        static const long starts[2] = { 1459, 1484 };
+        static const long shifts[2] = { 4, 5 };
+        long lv;
+
+        for (lv = 0; lv < 2; lv++) {
+            long base = 21 + lv * 5;        /* level 2 of the coarse ladder */
+            long n = sizes[lv];
+            long sh = shifts[lv];
+            long cx = vars[base] & 255;
+            long cy = vars[base + 1] & 255;
+            long ox = vars[base + 2], oy = vars[base + 3], oz = vars[base + 4];
+            long hx = vars[5], hy = vars[6], hz = vars[7];
+            long vxp = vars[8], vyp = vars[9], vzp = vars[10];
+            long row, col;
+
+            (void)starts[lv];
+
+            for (row = 0; row < n; row++) {
+                for (col = 0; col < n; col++) {
+                    long h = (unsigned char)height_map[cy][cx];
+                    long *d = quick_height_table[h];
+
+                    *out++ = ox - (d[0] >> 6);
+                    *out++ = oy - (d[1] >> 6);
+                    *out++ = oz - (d[2] >> 6);
+
+                    ox += hx << sh;
+                    oy += hy << sh;
+                    oz += hz << sh;
+                    cx = (cx + (1 << sh)) & 255;
+                }
+                ox -= (hx << sh) * (n - 1);
+                oy -= (hy << sh) * (n - 1);
+                oz -= (hz << sh) * (n - 1);
+                ox += vxp << sh;
+                oy += vyp << sh;
+                oz += vzp << sh;
+                cx = (cx - ((n) << sh)) & 255;
+                cy = (cy + (1 << sh)) & 255;
+            }
         }
     }
 
