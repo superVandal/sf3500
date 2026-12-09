@@ -47,6 +47,7 @@ COMPILE_FIXES = [
 PORT_PATCHES = [
 
 
+
     ("SFlib/Draw_Frame.c",
      "\t// Prepare the rotations and nodes for the landscape\n\trotate_land () ;\t",
      "\t/* PORT: the landscape grid is built from the camera's own rotations, so\n"
@@ -57,6 +58,15 @@ PORT_PATCHES = [
      "\tif ( getenv ( \"SF_PITCH\" ) ) camera_x_rotation = atol ( getenv ( \"SF_PITCH\" ) ) ;\n"
      "\t// Prepare the rotations and nodes for the landscape\n\trotate_land () ;\t",
      "let SF_PITCH force the camera pitch before the landscape grid is built"),
+    ("SFlib/Draw_Frame.c",
+     "\t// Prepare the rotations and nodes for the landscape\n\trotate_land () ;\t",
+     "\t/* PORT: the camera follows the viewed ship, so the only way to get a\n"
+     "\t * ground-level view out of the attract demo (a space mission) is to put\n"
+     "\t * the ship near the ground. SF_SHIPALT overrides its altitude; this runs\n"
+     "\t * before the pitch override below, so both apply to the same frame. */\n"
+     "\tif ( getenv ( \"SF_SHIPALT\" ) && view_ship ) view_ship->z_pos = atol ( getenv ( \"SF_SHIPALT\" ) ) ;\n"
+     "\t// Prepare the rotations and nodes for the landscape\n\trotate_land () ;\t",
+     "let SF_SHIPALT put the viewed ship near the ground for camera testing"),
 
     ("Star3000.c",
      "\t\t\tmenuswitch_update (keypad);",

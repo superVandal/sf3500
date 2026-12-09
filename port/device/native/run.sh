@@ -46,7 +46,11 @@ unset SF_FB_FILE
 # anything to look at.  SF_STARTDEMO makes the title sequence expire at once.
 SF_STARTDEMO=1
 SF_GROUND=1
-export SF_STARTDEMO SF_GROUND
+# Put the viewed ship at a ground-like altitude: the attract demo is a space
+# mission, and the camera follows the ship, so without this the landscape is
+# far below the viewport and nothing can be seen.
+SF_SHIPALT=16777216
+export SF_STARTDEMO SF_GROUND SF_SHIPALT
 
 cd "$PORT_DIR" || exit 1
 exec "$BIN"
