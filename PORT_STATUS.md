@@ -1918,9 +1918,44 @@ So the complete per-ship sequence is now known end to end:
 Every one of those pieces is implemented and individually verified except step
 4, the centre point. That is the one thing left before ships can be drawn.
 
+## Round 85: ships ARE being drawn - and then erased
+
+Two findings, both decisive.
+
+**1. The centre point was missing.** When the ships-as-cels body was replaced in
+round 81, the code that computes the ship's camera-relative position went with
+it, so the centre passed to `rotate_graphic` was zero. Restored, and the
+projection immediately produced real values:
+
+```
+PERSP count=33 node0=-180116,-49333,15813
+LINKFACE depths=-49333,-49333,-51376,-51376
+```
+
+**2. The ship world's y axis is inverted relative to the camera.** Every ship
+had negative depth, which is why every face was culled. Negating the y
+component of the centre (`SF_FLIPY`) makes everything work:
+
+```
+LANDPLOT: ships=9 quads=123
+```
+
+**123 polygons drawn per frame for nine ships.** The polygon pipeline is
+correct end to end.
+
+**...and none of them appear**, because `draw_frame` runs *before*
+`screen_base(S_FLASH)` clears the frame. The quads are painted and then wiped -
+the exact trap the starfield fell into in rounds 49-50, which the starfield
+solved by going through the plot list.
+
+The fix is the same shape: queue the quads during `draw_frame` and paint them in
+the present path, after the clear. I started that (a quad queue flushed from
+`DisplayScreen`) but ran out of context mid-change and reverted rather than
+commit something half-working. The tree is green at the previous commit.
+
 ## Immediate next steps
 
-1. Determine the centre-point convention from `plot_ship` (`plot_graphic_x_pos`).
-2. Wire steps 1-6 into `machine_code_land_plot`, replacing the current
-   ships-as-cels code path.
+1. Deferred quad queue: buffer polygons in `draw_frame`, flush them from the
+   present path. Then ships should finally be visible.
+2. Adopt `SF_FLIPY`'s y inversion permanently once the quads are visible.
 3. **User: test `dist/starfighter/` on the device.**
