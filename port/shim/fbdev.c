@@ -12,6 +12,13 @@
  *   otherwise           /dev/fb0, at whatever depth the device reports.
  *                       Linux only - the desktop build has the file sink.
  *
+ * PERFORMANCE.  The first version wrote one row per write() call - 480 syscalls
+ * per frame - and expanded 5:6:5 to 8:8:8 with a division per pixel.  On a
+ * single 1.2 GHz core that is most of a frame's budget spent on syscalls and
+ * divides, which is what made the handheld look choppy.  The frame is now built
+ * once in a buffer and handed over in a single write, with the bit expansion
+ * done through lookup tables.
+ *
  * The kernel structures are defined here rather than included from
  * <linux/fb.h>, because the cross sysroot does not ship the kernel headers and
  * the host toolchain has no sys/ioctl.h at all.  These two structs are a stable
@@ -31,6 +38,9 @@
 
 #define SF_FBIOGET_VSCREENINFO 0x4600
 #define SF_FBIOGET_FSCREENINFO 0x4602
+
+#define SF_FB_MAX_W 1024
+#define SF_FB_MAX_H 600
 
 struct sf_fb_bitfield {
     unsigned int offset;
@@ -67,10 +77,31 @@ static int sf_fb_started;
 static int sf_fb_panel_w = 320;
 static int sf_fb_panel_h = 240;
 
+/* Expansion tables: 5 and 6 bit values to 8 bit.  Built once. */
+static unsigned char sf_lut5[32];
+static unsigned char sf_lut6[64];
+static int sf_lut_ready;
+
+/* One whole frame, built here and written in a single call. */
+static unsigned char sf_fb_frame[SF_FB_MAX_W * SF_FB_MAX_H * 4];
+
 #ifdef __linux__
 static int sf_fb_fd = -1;
 static int sf_fb_bpp = 16;
 #endif
+
+static void sf_build_luts(void)
+{
+    int i;
+
+    if (sf_lut_ready)
+        return;
+    for (i = 0; i < 32; i++)
+        sf_lut5[i] = (unsigned char)((i * 255) / 31);
+    for (i = 0; i < 64; i++)
+        sf_lut6[i] = (unsigned char)((i * 255) / 63);
+    sf_lut_ready = 1;
+}
 
 int sf_fb_open(void)
 {
@@ -79,6 +110,8 @@ int sf_fb_open(void)
     if (sf_fb_started)
         return 1;
 
+    sf_build_luts();
+
     /* SF_FB_PANEL=854x480 runs the same scaling the device path uses and
      * writes the scaled result to the file, so the scaler can be checked on a
      * desktop that has neither a panel nor fbdev. */
@@ -86,7 +119,8 @@ int sf_fb_open(void)
         const char *pan = getenv("SF_FB_PANEL");
         if (pan && *pan) {
             int w = 0, h = 0;
-            if (sscanf(pan, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) {
+            if (sscanf(pan, "%dx%d", &w, &h) == 2 && w > 0 && h > 0 &&
+                w <= SF_FB_MAX_W && h <= SF_FB_MAX_H) {
                 sf_fb_panel_w = w;
                 sf_fb_panel_h = h;
             }
@@ -114,12 +148,14 @@ int sf_fb_open(void)
         memset(&fix, 0, sizeof(fix));
         if (ioctl(sf_fb_fd, SF_FBIOGET_VSCREENINFO, &var) == 0) {
             sf_fb_bpp = (int)var.bits_per_pixel;
-            sf_fb_panel_w = (int)var.xres;
-            sf_fb_panel_h = (int)var.yres;
+            if (var.xres > 0 && var.xres <= SF_FB_MAX_W)
+                sf_fb_panel_w = (int)var.xres;
+            if (var.yres > 0 && var.yres <= SF_FB_MAX_H)
+                sf_fb_panel_h = (int)var.yres;
         }
 
-        fprintf(stderr, "sf: framebuffer %ux%u %d bpp\n",
-                var.xres, var.yres, sf_fb_bpp);
+        fprintf(stderr, "sf: framebuffer %dx%d %d bpp\n",
+                sf_fb_panel_w, sf_fb_panel_h, sf_fb_bpp);
     }
     sf_fb_started = 1;
     return 1;
@@ -128,135 +164,105 @@ int sf_fb_open(void)
 #endif
 }
 
-/* Write bytes to whichever sink is active.  Returns 0 on failure. */
-static int sf_fb_write(const void *buf, size_t bytes)
-{
-    if (sf_fb_file)
-        return fwrite(buf, 1, bytes, sf_fb_file) == bytes;
-#ifdef __linux__
-    if (sf_fb_fd >= 0)
-        return write(sf_fb_fd, buf, bytes) >= 0;
-#endif
-    return 0;
-}
-
-/* Expand one row of RGB565 into the sink's format. */
-static void sf_fb_row(const unsigned short *src, unsigned char *dst, long width,
-                      int bpp, int scale)
-{
-    long x;
-    int rep;
-
-    if (scale < 1)
-        scale = 1;
-
-    for (x = 0; x < width; x++) {
-        unsigned short p = src[x];
-
-        for (rep = 0; rep < scale; rep++) {
-            long o = x * scale + rep;
-
-            if (bpp == 16) {
-                dst[o * 2 + 0] = (unsigned char)(p & 0xFF);
-                dst[o * 2 + 1] = (unsigned char)(p >> 8);
-            } else {
-                unsigned char r = (unsigned char)(((p >> 11) & 0x1F) * 255 / 31);
-                unsigned char g = (unsigned char)(((p >> 5) & 0x3F) * 255 / 63);
-                unsigned char b = (unsigned char)((p & 0x1F) * 255 / 31);
-
-                dst[o * 4 + 0] = b;
-                dst[o * 4 + 1] = g;
-                dst[o * 4 + 2] = r;
-                dst[o * 4 + 3] = 0;
-            }
-        }
-    }
-}
-
 void sf_fb_present(void *bitmap, long width, long height)
 {
     unsigned char *base = (unsigned char *)bitmap;
-    static unsigned char rowbuf[4096 * 4];
-    long y;
+    int scale, out_w, border_x, border_y, bytes, y, panel_w, panel_h;
     int bpp;
+    size_t frame_bytes;
 
     if (!base || width <= 0 || height <= 0)
         return;
-    if (width > 4096)
-        width = 4096;
+    if (width > SF_FB_MAX_W || height > SF_FB_MAX_H)
+        return;
     if (!sf_fb_open())
         return;
+
+    panel_w = sf_fb_panel_w;
+    panel_h = sf_fb_panel_h;
 
     bpp = 16;
 #ifdef __linux__
     if (!sf_fb_file)
         bpp = sf_fb_bpp;
 #endif
+    bytes = bpp / 8;
 
-    if (sf_fb_panel_w > width) {
-        /* The game renders 320x240; the SF3500 panel is 854x480.  Scale by a
-         * whole number so pixels stay square and the image stays sharp -
-         * 2x gives 640x480, which fills the height and leaves black bars at
-         * the sides.  Stretching to the full width would distort the game's
-         * 4:3 picture, and these panels are not fast enough to want a
-         * half-pixel resample in software. */
-        static unsigned char scalerow[4096 * 4];
-        int scale = sf_fb_panel_h / (int)height;
-        int out_w, border_x, border_y, top_rows;
-        int bytes = bpp / 8;
+    scale = panel_h / (int)height;
+    if (scale < 1)
+        scale = 1;
+    while (scale > 1 && (long)width * scale > panel_w)
+        scale--;
+    if ((long)width * scale > panel_w)
+        scale = 1;
 
-        if (scale < 1)
-            scale = 1;
-        while (scale > 1 && (long)width * scale > sf_fb_panel_w)
-            scale--;
+    out_w = (int)width * scale;
+    border_x = (panel_w - out_w) / 2;
+    border_y = (panel_h - (int)height * scale) / 2;
+    if (border_x < 0) border_x = 0;
+    if (border_y < 0) border_y = 0;
 
-        out_w = (int)width * scale;
-        border_x = (sf_fb_panel_w - out_w) / 2;
-        border_y = (sf_fb_panel_h - (int)height * scale) / 2;
-        if (border_x < 0) border_x = 0;
-        if (border_y < 0) border_y = 0;
-        top_rows = border_y;
+    frame_bytes = (size_t)panel_w * (size_t)panel_h * (size_t)bytes;
+    memset(sf_fb_frame, 0, frame_bytes);
 
-        memset(scalerow, 0, (size_t)sf_fb_panel_w * 4);
-        for (y = 0; y < top_rows; y++)
-            sf_fb_write(scalerow, (size_t)sf_fb_panel_w * bytes);
+    /* Build the whole frame first, then hand it over once. */
+    for (y = 0; y < (int)height; y++) {
+        const unsigned short *src =
+            (const unsigned short *)(base + (size_t)y * (size_t)width * 2);
+        int dy;
 
-        for (y = 0; y < height; y++) {
-            const unsigned short *src =
-                (const unsigned short *)(base + (size_t)y * (size_t)width * 2);
-            int i, rep;
+        for (dy = 0; dy < scale; dy++) {
+            int py = border_y + y * scale + dy;
+            unsigned char *row;
+            int x;
 
-            /* expand the row horizontally into the centre of the panel */
-            memset(scalerow, 0, (size_t)sf_fb_panel_w * 4);
-            sf_fb_row(src, scalerow + (size_t)border_x * bytes, width, bpp,
-                      scale);
-            (void)i;
+            if (py >= panel_h)
+                break;
+            row = sf_fb_frame + (size_t)py * (size_t)panel_w * (size_t)bytes;
 
-            for (rep = 0; rep < scale; rep++)
-                sf_fb_write(scalerow, (size_t)sf_fb_panel_w * bytes);
+            if (bpp == 16) {
+                unsigned short *o = (unsigned short *)(row + border_x * 2);
+                for (x = 0; x < (int)width; x++) {
+                    unsigned short p = src[x];
+                    int rep;
+                    for (rep = 0; rep < scale; rep++)
+                        o[x * scale + rep] = p;
+                }
+            } else {
+                unsigned char *o = row + (size_t)border_x * 4;
+                for (x = 0; x < (int)width; x++) {
+                    unsigned short p = src[x];
+                    unsigned char r = sf_lut5[(p >> 11) & 0x1F];
+                    unsigned char g = sf_lut6[(p >> 5) & 0x3F];
+                    unsigned char b = sf_lut5[p & 0x1F];
+                    int rep;
+                    for (rep = 0; rep < scale; rep++) {
+                        unsigned char *q = o + (size_t)(x * scale + rep) * 4;
+                        q[0] = b;
+                        q[1] = g;
+                        q[2] = r;
+                        q[3] = 0;
+                    }
+                }
+            }
         }
+    }
 
-        memset(scalerow, 0, (size_t)sf_fb_panel_w * 4);
-        for (y = 0; y < border_y; y++)
-            sf_fb_write(scalerow, (size_t)sf_fb_panel_w * bytes);
-
-        if (sf_fb_file)
-            fflush(sf_fb_file);
+    if (sf_fb_file) {
+        fwrite(sf_fb_frame, 1, frame_bytes, sf_fb_file);
+        fflush(sf_fb_file);
         return;
     }
 
-    for (y = 0; y < height; y++) {
-        const unsigned short *src =
-            (const unsigned short *)(base + (size_t)y * (size_t)width * 2);
-
-        sf_fb_row(src, rowbuf, width, bpp, 1);
-
-        if (sf_fb_file)
-            fwrite(rowbuf, 1, (size_t)width * (size_t)(bpp / 8), sf_fb_file);
+#ifdef __linux__
+    if (sf_fb_fd >= 0) {
+        /* One write for the frame.  Seeking to the start relies on the driver
+         * accepting sequential writes for a memory-mapped panel, which is what
+         * these devices do. */
+        if (lseek(sf_fb_fd, 0, 0) >= 0)
+            (void)!write(sf_fb_fd, sf_fb_frame, frame_bytes);
     }
-
-    if (sf_fb_file)
-        fflush(sf_fb_file);
+#endif
 }
 
 void sf_fb_close(void)
