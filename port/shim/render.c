@@ -1025,7 +1025,7 @@ void machine_code_land_plot(void)
                                 continue;
                             done = 1;
                             wx = camera_x_position;
-                            wy = camera_y_position - (20000L << 12);
+                            wy = camera_y_position - (3000L << 12);
                             wz = camera_z_position;
                             ship->x_rot = 0;
                             ship->y_rot = 0;
@@ -1051,6 +1051,14 @@ void machine_code_land_plot(void)
                                 fflush(NULL);
                             }
                         }
+                        /* The ship's position relative to the camera, in the
+                         * fixed-point scale plot_ship uses: x and y are
+                         * (pos - cam) >> 12, z is (cam - pos) >> 12. */
+                        rel[0] = (long)((int32_t)((uint32_t)(wx - camera_x_position)) >> 12);
+                        rel[1] = (long)((int32_t)((uint32_t)(wy - camera_y_position)) >> 12);
+                        rel[2] = (long)((int32_t)((uint32_t)(camera_z_position - wz)) >> 12);
+                        sf_rot_camera(rel[0], rel[1], rel[2], rel);
+
                         /* The ship world's y axis runs opposite to the
                          * camera's; without this every face is behind the
                          * camera and gets culled. */
