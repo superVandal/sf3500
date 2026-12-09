@@ -1142,6 +1142,11 @@ void machine_code_land_plot(void)
                     for (sec = 0; sec < 4; sec++)
                         sf_land_section(bases[sec], halfw, halfh, lbm,
                                     (sec / 2) * 16, (sec % 2) * 16, 33);
+
+                    /* The mid-resolution grid is a single 17x17 block at index
+                     * 1089 and covers everything beyond the near grid, which is
+                     * what stretches the ground out to the horizon. */
+                    sf_land_section(1089, halfw, halfh, lbm, 0, 0, 17);
                 }
             }
         }
