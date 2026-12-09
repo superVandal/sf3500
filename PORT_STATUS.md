@@ -2481,8 +2481,51 @@ That also means the music path is unexercised rather than broken: `SF_Music.c`
 loads and starts instruments exactly the way the sound effects do, through folio
 calls this port already implements and has verified.
 
+## Known defect: the ship's pitch rotation wraps to a sentinel
+
+Recorded rather than fixed, with the evidence, because eight rounds on it
+produced two wrong conclusions and it should not be re-investigated from scratch.
+
+**Symptom.** The camera pitch is derived from the viewed ship's `x_rot`, and that
+value is 1048575 - exactly `ROT_LIMIT` - so the pitch is meaningless. Without the
+`SF_PITCH` override the landscape sits squashed into one corner of the frame.
+
+**Measured, in order:**
+
+```
+SHIP_CREATED  x_rot=524288                          creation is correct: 4<<17,
+                                                    the mission's start rotation
+MISSION       x_startrotation=4  x_startpos=-26     mission data reads correctly
+                                                    after the byte swap
+SHIPROT       same_ship=1  x=1048575                the PLAYER's own rotation is
+                                                    corrupted by drawing time
+```
+
+**Two wrong turns worth not repeating:**
+
+1. "The routine that rotates landscape vectors is stubbed" - that was a real bug
+   but a different one, already fixed.
+2. "The mission byte-swap is missing, so the data is garbage" - the swap was
+   missing, but only because a broken patch rule had aborted staging part-way.
+   Fixing staging restored it and the start rotation read correctly all along.
+
+**The narrowing conclusion.** `x_rot` starts at 524288, reaches 0, and a further
+subtraction of 1 masks to 1048575. `Ship_Control.c:102` has the shape that does
+this:
+
+```c
+ship->x_rot = ( ship->x_rot - delta ) & ROT_LIMIT ;
+```
+
+Any `delta` larger than `x_rot` wraps to nearly a full turn instead of clamping.
+That is the leading suspect and it is one line away from being checked.
+
+**Consequence for the port.** `SF_PITCH=128` in the launcher compensates. It is
+labelled as compensation in the launcher itself, because a magic number that
+looks like tuning is exactly what future-you will delete.
+
 ## Immediate next steps
 
-1. The 12-node "skip middle" level, read rather than guessed.
-2. Music, if a scenario that plays it can be reached.
-3. A real ground mission, which needs the mission loader.
+1. Instrument `Ship_Control.c:102` to confirm `delta` exceeds `x_rot`.
+2. If confirmed, clamp rather than wrap, and re-check the pitch.
+3. The 12-node "skip middle" landscape level, read rather than guessed.
