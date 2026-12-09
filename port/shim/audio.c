@@ -23,6 +23,7 @@
 
 #define SF_MAX_VOICES 16
 #define SF_AUDIO_RATE 22050
+#define SF_MASTER_GAIN 170   /* 256 = unity */
 
 typedef struct {
     const short *data;      /* mono 16-bit samples */
@@ -113,6 +114,13 @@ void sf_audio_mix(short *out, long frames)
             v->pos += v->step;
         }
     }
+
+    /* Master gain.  Several voices at full tilt sum past full scale, and the
+     * first capture peaked at 32768 - clipping, which sounds like distortion
+     * rather than loudness.  Scaling the mix down gives headroom; the exact
+     * figure is a taste call, not a computed one. */
+    for (i = 0; i < frames; i++)
+        out[i] = (short)(((long)out[i] * SF_MASTER_GAIN) / 256);
 
     if (sf_wav) {
         fwrite(out, sizeof(short), (size_t)frames, sf_wav);

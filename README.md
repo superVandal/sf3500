@@ -38,7 +38,7 @@ code runs natively at full speed instead of emulating an ARM. Current state:
 | ships | works - fuselage and wings, per-face shading |
 | terrain | **renders** near-field ground, hills, water; distance levels do not draw |
 | sky | a gradient stand-in; the real `arm_plotsky` is still a stub |
-| audio | not implemented - the Audio folio (`spCreatePlayer` and friends) is stubbed |
+| audio | **works** - game samples load and mix; music not wired yet |
 
 `doc/screenshot-native-terrain.png` is the native renderer's landscape: sky,
 ground, water, a planet and ships, all drawn from the game's own height map.
@@ -52,6 +52,28 @@ landscape goes to screen 1.
 
 The terrain gap is why the emulator port above is the one to use: it runs the
 game's own land renderer and shows missions over ground correctly.
+
+## Native audio
+
+The native port mixes its own sound.  `port/shim/audio.c` is a 16-voice mixer
+with a sink chosen at start-up, and `port/shim/audio_folio.c` implements the
+three 3DO Audio folio calls the game's sound code uses (`LoadSample`,
+`AttachSample`, `StartInstrument`) on top of it.  Samples are the game's own
+AIFF files, loaded from the disc tree.
+
+```powershell
+$env:SF_AUDIO_WAV="$PWD\native.wav"
+$env:SF_STARTDEMO="1"
+.\build_host\starfighter.exe
+```
+
+That renders what the game would have played into a WAV file instead of a
+speaker, which is how audio is tested here: the file can be measured for
+silence, clipping or content.  The demo produces about four seconds of sound -
+laser, missile, thud and engine samples all load and mix.
+
+The capture is written with its header updated on every mix, so it stays valid
+even when the port is killed rather than closed.
 
 ## Checking it still builds
 
