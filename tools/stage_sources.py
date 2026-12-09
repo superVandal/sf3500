@@ -82,9 +82,8 @@ PORT_PATCHES = [
      "\tif ( getenv ( \"SF_SHIPALT\" ) && view_ship ) view_ship->z_pos = atol ( getenv ( \"SF_SHIPALT\" ) ) ;\n"
      "\tif ( getenv ( \"SF_TRACE\" ) && view_ship ) { static int shr ;\n"
      "\t    if ( ( shr ++ % 120 ) == 0 && shr < 2000 ) {\n"
-     "\t        printf ( \"SHIPROT x=%ld y=%ld z=%ld  cam_x_rot=%ld cam_z_pos=%ld\\n\", \n"
-     "\t                 (long) view_ship->x_rot, (long) view_ship->y_rot, (long) view_ship->z_rot,\n"
-     "\t                 (long) camera_x_rotation, (long) camera_z_position ) ;\n"
+     "\t        printf ( \"SHIPROT same_ship=%d view=%p player=%p x=%ld y=%ld z=%ld\\n\", \n"
+     "\t                 (int) ( view_ship == players_ship ), (void *) view_ship, (void *) players_ship,\n"     "\t                 (long) view_ship->x_rot, (long) view_ship->y_rot, (long) view_ship->z_rot ) ;\n"
      "\t        fflush ( NULL ) ; } }\n"
      "\t// Prepare the rotations and nodes for the landscape\n\trotate_land () ;\t",
      "let SF_SHIPALT put the viewed ship near the ground for camera testing"),
