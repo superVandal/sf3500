@@ -1360,18 +1360,21 @@ void sf_rotate_node_test(void)
 static long sf_quad_buf[SF_MAX_QUADS][8];
 static unsigned short sf_quad_colour[SF_MAX_QUADS];
 static long sf_quad_count;
+static long sf_quad_verts[SF_MAX_QUADS];
 static int  sf_in_flush;
 
-static void sf_fill_quad(Bitmap *bm, long *xs, long *ys, unsigned short colour)
+static void sf_fill_poly(Bitmap *bm, long *xs, long *ys, long count,
+                        unsigned short colour)
 {
     if (!sf_in_flush) {
         long k;
         if (sf_quad_count < SF_MAX_QUADS) {
-            for (k = 0; k < 4; k++) {
+            for (k = 0; k < count; k++) {
                 sf_quad_buf[sf_quad_count][k * 2 + 0] = xs[k];
                 sf_quad_buf[sf_quad_count][k * 2 + 1] = ys[k];
             }
             sf_quad_colour[sf_quad_count] = colour;
+            sf_quad_verts[sf_quad_count] = count;
             sf_quad_count++;
         }
         return;
@@ -1386,7 +1389,7 @@ static void sf_fill_quad(Bitmap *bm, long *xs, long *ys, unsigned short colour)
         return;
     buf = (unsigned short *)bm->bm_Buffer;
 
-    for (i = 1; i < 4; i++) {
+    for (i = 1; i < count; i++) {
         if (ys[i] < top) top = ys[i];
         if (ys[i] > bot) bot = ys[i];
     }
@@ -1395,8 +1398,8 @@ static void sf_fill_quad(Bitmap *bm, long *xs, long *ys, unsigned short colour)
 
     for (y = top; y <= bot; y++) {
         long left = -1, right = -1;
-        for (i = 0; i < 4; i++) {
-            long j = (i + 1) & 3;
+        for (i = 0; i < count; i++) {
+            long j = (i + 1) % count;
             long y1 = ys[i], y2 = ys[j];
             long x1 = xs[i], x2 = xs[j];
             long x;
@@ -1434,16 +1437,16 @@ void sf_flush_quads(void)
     sf_in_flush = 1;
     for (n = 0; n < total; n++) {
         Bitmap *bm = sf_current_bitmap();
-        long xs[4], ys[4];
-        int k;
+        long xs[5], ys[5];
+        long k, cnt = sf_quad_verts[n];
 
         if (!bm)
             break;
-        for (k = 0; k < 4; k++) {
+        for (k = 0; k < cnt && k < 5; k++) {
             xs[k] = sf_quad_buf[n][k * 2 + 0];
             ys[k] = sf_quad_buf[n][k * 2 + 1];
         }
-        sf_fill_quad(bm, xs, ys, sf_quad_colour[n]);
+        sf_fill_poly(bm, xs, ys, cnt, sf_quad_colour[n]);
     }
     sf_in_flush = 0;
     sf_quad_count = 0;
@@ -1538,7 +1541,7 @@ void plot_graphic_links(unsigned char *links)
                 ys[i] += (long)bm->bm_Height / 2;
             }
         }
-        sf_fill_quad(bm, xs, ys, 0x7BEF);   /* mid grey */
+        sf_fill_poly(bm, xs, ys, 4, 0x7BEF);   /* mid grey */
         sf_quads_drawn++;
     }
 }
