@@ -44,6 +44,7 @@ long sf_quads_drawn;   /* diagnostic: quads filled this frame */
 long sf_rej_behind, sf_rej_clip, sf_rej_back;   /* rejection counts */
 long sf_rej_flag;   /* faces skipped by the flag >= 248 test */
 long sf_iter;       /* loop iterations in the current call */
+long sf_last_flush; /* polygons painted by the most recent flush */
 long sf_filled;     /* faces that reached the filler this call */
 long sf_ships_drawn;   /* diagnostic: ships plotted this frame */
 extern char *graphic_start_adr;   /* defined below, used above */
@@ -1091,6 +1092,20 @@ void machine_code_land_plot(void)
                         off = *(long *)g;
                         if (off != 0) {
                             plot_graphic_links((unsigned char *)(g + off));
+                            if (getenv("SF_TRACE")) {
+                                static int shownx;
+                                if (shownx < 3) {
+                                    shownx++;
+                                    /* Printed out here, after the call returns,
+                                     * so these are whole-call totals rather
+                                     * than whatever the loop had done so far. */
+                                    printf("LINKTOTAL faces=%ld filled=%ld "
+                                           "behind=%ld clip=%ld back=%ld flag=%ld\n",
+                                           sf_iter, sf_filled, sf_rej_behind,
+                                           sf_rej_clip, sf_rej_back, sf_rej_flag);
+                                    fflush(NULL);
+                                }
+                            }
                             sf_ships_drawn++;
                         }
                     }
@@ -1504,6 +1519,10 @@ static void sf_fill_poly(Bitmap *bm, long *xs, long *ys, long count,
 void sf_flush_quads(void)
 {
     long n, total = sf_quad_count;
+    if (getenv("SF_TRACE")) {
+        static int shq;
+        if (shq < 4) { shq++; printf("FLUSH quads=%ld\n", total); fflush(NULL); }
+    }
 
     sf_in_flush = 1;
     for (n = 0; n < total; n++) {
@@ -1520,6 +1539,7 @@ void sf_flush_quads(void)
         sf_fill_poly(bm, xs, ys, cnt, sf_quad_colour[n]);
     }
     sf_in_flush = 0;
+    sf_last_flush = total;
     sf_quad_count = 0;
 }
 

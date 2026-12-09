@@ -655,6 +655,7 @@ void sf_dump_now(const char *path)
 }
 
 extern void sf_flush_quads(void);
+extern long sf_last_flush;    /* polygons painted by the most recent flush */
 
 Err DisplayScreen(Item screenItem0, Item screenItem1)
 {
@@ -666,7 +667,16 @@ Err DisplayScreen(Item screenItem0, Item screenItem1)
     (void)screenItem1;
     calls++;
     /* The first frames still have zeroed dynamic data; capture a little later. */
-    if (want && *want && !dumped && sf_render_frames >= 5 && sf_screen_ctx) {
+    /* Wait for a frame that actually contains polygons: the ship is drawn
+     * part-way through a frame and flushed on the next one, so an early
+     * dump captures a frame before any of it exists. */
+    if (getenv("SF_TRACE")) {
+        static int shd;
+        if (shd < 6) { shd++; printf("DUMPGATE frames=%ld flush=%ld ctx=%p\n",
+            (long)sf_render_frames, sf_last_flush, (void*)sf_screen_ctx); fflush(NULL); }
+    }
+    if (want && *want && !dumped &&
+        sf_last_flush > 0 && sf_screen_ctx) {
         u32 i;
         for (i = 0; i < sf_screen_ctx->sc_NumScreens; i++) {
             char path[256];
