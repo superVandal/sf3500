@@ -1738,7 +1738,40 @@ void plot_graphic_links(unsigned char *links)
                     if (ys2[q] > sf_by1) sf_by1 = ys2[q];
                 }
             }
-            sf_fill_poly(bm, xs2, ys2, n, 0x7BEF);
+            /* Per-face shading.
+             *
+             * The 3DO shades each face by its angle to the light, which is what
+             * makes a hull read as a solid object instead of one flat
+             * silhouette.  Approximated here from the face normal in the
+             * rotated model space: the L1 norm avoids a square root, and the
+             * result is mapped onto a short grey ramp. */
+            {
+                long ux = inx[1] - inx[0], uy = iny[1] - iny[0], uz = inz[1] - inz[0];
+                long vx = inx[2] - inx[0], vy = iny[2] - iny[0], vz = inz[2] - inz[0];
+                long nx = uy * vz - uz * vy;
+                long ny = uz * vx - ux * vz;
+                long nz = ux * vy - uy * vx;
+                long norm = (nx < 0 ? -nx : nx) + (ny < 0 ? -ny : ny) + (nz < 0 ? -nz : nz);
+                long shade, level;
+                unsigned short colour;
+
+                /* Light from above, slightly to the left and in front. */
+                shade = (nx * -3 + ny * -2 + nz * 5) / 10;
+                if (norm > 0) {
+                    long d = (shade * 100) / norm;      /* -100..100 */
+                    if (d < 0) d = -d;                  /* two-sided surfaces */
+                    level = 8 + (d * 22) / 100;         /* 8..30 of 31 */
+                } else {
+                    level = 20;
+                }
+                if (level < 6) level = 6;
+                if (level > 31) level = 31;
+                /* RGB565: red and blue are 5 bits, green is 6. Building the value
+                 * from one 5-bit level leaves green at half brightness, which
+                 * turns grey into mauve. */
+                colour = (unsigned short)((level << 11) | ((level << 1) << 5) | level);
+                sf_fill_poly(bm, xs2, ys2, n, colour);
+            }
             sf_quads_drawn++;
             sf_filled++;
         }
