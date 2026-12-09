@@ -1025,7 +1025,7 @@ void machine_code_land_plot(void)
                                 continue;
                             done = 1;
                             wx = camera_x_position;
-                            wy = camera_y_position + (20000L << 12);
+                            wy = camera_y_position - (20000L << 12);
                             wz = camera_z_position;
                             ship->x_rot = 0;
                             ship->y_rot = 0;
@@ -1589,7 +1589,7 @@ void plot_graphic_links(unsigned char *links)
             ay = ys2[1] - ys2[0];
             bx = xs2[2] - xs2[1];
             by = ys2[2] - ys2[1];
-            if (ax * by - ay * bx >= 0)
+            if (!getenv("SF_NOBACK") && ax * by - ay * bx >= 0)
                 continue;
 
             for (i = 0; i < n; i++) {
