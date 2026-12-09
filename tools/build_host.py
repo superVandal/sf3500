@@ -63,6 +63,7 @@ def sources():
              ROOT / "port" / "shim" / "render.c",
              ROOT / "port" / "shim" / "audio.c",
 ROOT / "port" / "shim" / "audio_folio.c",
+ROOT / "port" / "shim" / "fbdev.c",
              ROOT / "port" / "shim" / "autostubs.c"]
     return sorted(SRC.rglob("*.c")) + [p for p in extra if p.exists()]
 

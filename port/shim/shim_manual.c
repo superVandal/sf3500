@@ -670,6 +670,18 @@ Err DisplayScreen(Item screenItem0, Item screenItem1)
         sf_audio_mix(abuf, 367);
     }
     sf_flush_quads();   /* polygons are painted after the frame clear */
+
+    /* Put the finished frame on the display.  This is the difference
+     * between a renderer that can only dump BMP files and one that runs
+     * on the handheld; SF_FB_FILE routes it to a file so the same code
+     * can be checked on a desktop. */
+    {
+        extern void sf_fb_present(void *, long, long);
+        Bitmap *fbm = sf_current_bitmap();
+        if (fbm && fbm->bm_Buffer)
+            sf_fb_present(fbm->bm_Buffer, (long)fbm->bm_Width,
+                          (long)fbm->bm_Height);
+    }
     static int dumped;
     static int calls;
     const char *want = getenv("SF_DUMP");
