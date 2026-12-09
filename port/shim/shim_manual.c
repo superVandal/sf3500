@@ -680,6 +680,12 @@ Err DisplayScreen(Item screenItem0, Item screenItem1)
         u32 i;
         for (i = 0; i < sf_screen_ctx->sc_NumScreens; i++) {
             char path[256];
+            if (getenv("SF_TRACE"))
+                printf("DUMPAT %u bmp=%p buffer=%p w=%d h=%d\n",
+                       (unsigned)i, (void *)sf_screen_ctx->sc_Bitmaps[i],
+                       (void *)sf_screen_ctx->sc_Bitmaps[i]->bm_Buffer,
+                       (int)sf_screen_ctx->sc_Bitmaps[i]->bm_Width,
+                       (int)sf_screen_ctx->sc_Bitmaps[i]->bm_Height);
             sprintf(path, "%s%u.bmp", want, (unsigned)i);
             sf_dump_bmp(sf_screen_ctx->sc_Bitmaps[i], path);
         }

@@ -1538,6 +1538,21 @@ void sf_flush_quads(void)
         }
         sf_fill_poly(bm, xs, ys, cnt, sf_quad_colour[n]);
     }
+    /* Did any of it actually survive in the buffer?  Counting the pixels of
+     * the colour we painted answers that without guessing. */
+    if (getenv("SF_TRACE") && total > 0) {
+        Bitmap *b1 = sf_current_bitmap();
+        if (b1 && b1->bm_Buffer) {
+            unsigned short *px = (unsigned short *)b1->bm_Buffer;
+            long cnt = (long)b1->bm_Width * b1->bm_Height;
+            long k, hits = 0;
+            for (k = 0; k < cnt; k++)
+                if (px[k] == 0x7BEF)
+                    hits++;
+            printf("AFTERFLUSH quads=%ld grey_pixels=%ld\n", total, hits);
+            fflush(NULL);
+        }
+    }
     sf_in_flush = 0;
     sf_last_flush = total;
     sf_quad_count = 0;
