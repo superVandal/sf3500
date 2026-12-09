@@ -24,7 +24,12 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][int]$DiskNumber,
+    # Use this when the card already has a drive letter (FAT32/FAT16/exFAT).
+    [string]$DriveLetter = "",
+
+    # Use this when Windows cannot read the card (ext4 and friends).
+    [int]$DiskNumber = -1,
+
     [string]$Distro = ""
 )
 
@@ -37,6 +42,57 @@ function Fail($msg) {
 }
 
 # --- sanity checks -------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Mode 1: the card has a drive letter.  Just copy - no WSL, no admin needed.
+# ---------------------------------------------------------------------------
+if ($DriveLetter -ne "") {
+    $drive = $DriveLetter.TrimEnd(':') + ":"
+    if (-not (Test-Path "$drive\")) {
+        Write-Host "FAILED: $drive is not available." -ForegroundColor Red
+        exit 1
+    }
+
+    $root = Split-Path -Parent $PSScriptRoot
+    $portDir = Join-Path $root "dist\starfighter"
+    $shim = Join-Path $root "dist\Star Fighter 3000.sh"
+    if (-not (Test-Path $portDir)) {
+        Write-Host "FAILED: dist\starfighter not found. Run tools\package_port.py." -ForegroundColor Red
+        exit 1
+    }
+
+    Write-Host "Card:   $drive"
+    Write-Host "Source: $portDir"
+    $answer = Read-Host "Copy the port onto $drive ? Type YES to continue"
+    if ($answer -ne "YES") {
+        Write-Host "Cancelled. Nothing was changed."
+        exit 0
+    }
+
+    $dest = Join-Path "$drive\" "roms\ports"
+    New-Item -ItemType Directory -Force $dest | Out-Null
+    $target = Join-Path $dest "starfighter"
+
+    # Replace any previous copy so stale files cannot linger.
+    if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+    Copy-Item -Recurse -Force $portDir $target
+    if (Test-Path $shim) { Copy-Item -Force $shim (Join-Path $dest "Star Fighter 3000.sh") }
+
+    Write-Host ""
+    Write-Host "Installed:" -ForegroundColor Green
+    Get-ChildItem $dest -Recurse | Select-Object FullName |
+        ForEach-Object { Write-Host ("  " + $_.FullName) }
+    Write-Host ""
+    Write-Host "Next: copy your disc image into $(Join-Path $target '')" -ForegroundColor Yellow
+    Write-Host "as 'Star Fighter 3000.iso' (or .cue/.bin, or .chd)."
+    exit 0
+}
+
+if ($DiskNumber -lt 0) {
+    Write-Host "Give either -DriveLetter D (card readable by Windows)" -ForegroundColor Red
+    Write-Host "or -DiskNumber 1 (card is ext4 and needs WSL)." -ForegroundColor Red
+    exit 1
+}
+
 $isAdmin = ([Security.Principal.WindowsPrincipal] `
     [Security.Principal.WindowsIdentity]::GetCurrent()
 ).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
