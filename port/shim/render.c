@@ -984,6 +984,7 @@ void machine_code_land_plot(void)
                 long type = ship->type;
                 long sprite = sf_ship_sprite(type);
                 long wx = ship->x_pos, wy = ship->y_pos, wz = ship->z_pos;
+                long sx_rot = ship->x_rot, sy_rot = ship->y_rot, sz_rot = ship->z_rot;
                 long rel[3], persp, sx, sy, r4, clip;
 
                 if (getenv("SF_TRACE")) {
@@ -1016,6 +1017,20 @@ void machine_code_land_plot(void)
                         g = NULL;
 
                     if (g) {
+                        if (getenv("SF_ONESHIP")) {
+                            /* Put this ship straight ahead, unrotated, so its
+                             * silhouette can be judged on its own. */
+                            static int done;
+                            if (done)
+                                continue;
+                            done = 1;
+                            wx = camera_x_position;
+                            wy = camera_y_position + (20000L << 12);
+                            wz = camera_z_position;
+                            ship->x_rot = 0;
+                            ship->y_rot = 0;
+                            ship->z_rot = 0;
+                        }
                         if (getenv("SF_TRACE")) {
                             static int sh;
                             if (sh < 2) {
