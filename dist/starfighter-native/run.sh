@@ -45,12 +45,12 @@ unset SF_FB_FILE
 # The attract demo is a space mission, so force the landscape path to have
 # anything to look at.  SF_STARTDEMO makes the title sequence expire at once.
 SF_STARTDEMO=1
-SF_GROUND=1
-# Put the viewed ship at a ground-like altitude: the attract demo is a space
-# mission, and the camera follows the ship, so without this the landscape is
-# far below the viewport and nothing can be seen.
-SF_SHIPALT=16777216
-export SF_STARTDEMO SF_GROUND SF_SHIPALT
+# Which mission the attract demo loads. The demo picks level 4 with a random
+# mission, and most of those are space missions - where the game itself never
+# draws landscape. Mission 2 of level 4 is a ground mission, so the game's own
+# camera and landscape path run properly, with no forcing.
+SF_DEMOMISSION=4,2
+export SF_STARTDEMO SF_DEMOMISSION
 
 cd "$PORT_DIR" || exit 1
 exec "$BIN"

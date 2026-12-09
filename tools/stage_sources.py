@@ -45,6 +45,20 @@ COMPILE_FIXES = [
 
 # Behavioural adaptations for the portable build.
 PORT_PATCHES = [
+    ("Star3000.c",
+     "\tif (load_mission (4, 1 + (arm_random() &1)) == 0)\t// Load Demo mission",
+     "\t/* PORT: the attract demo always loads level 4 with a random mission, and\n"
+     "\t * that mission decides whether the game runs in space or on the ground.\n"
+     "\t * SF_DEMOMISSION=\"level,mission\" selects a specific one, which is the only\n"
+     "\t * way to reach a ground mission from the demo and therefore the only way\n"
+     "\t * to judge the landscape as gameplay. */\n"
+     "\tlong sf_demo_level = 4, sf_demo_mission = 1 + (arm_random() &1) ;\n"
+     "\t{ const char *sf_dm = getenv ( \"SF_DEMOMISSION\" ) ;\n"
+     "\t  if ( sf_dm ) { long a = 0, b = 0 ;\n"
+     "\t                if ( sscanf ( sf_dm, \"%ld,%ld\", &a, &b ) == 2 && a > 0 && b > 0 )\n"
+     "\t                    { sf_demo_level = a ; sf_demo_mission = b ; } } }\n"
+     "\tif (load_mission (sf_demo_level, sf_demo_mission) == 0)",
+     "let SF_DEMOMISSION pick which mission the demo loads"),
 
 
 
