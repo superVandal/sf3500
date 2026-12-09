@@ -1774,6 +1774,44 @@ long fast_rotation(long *vars, long res)
         out += 33 * 33 * 3;
     }
 
+    /* ---- the mid-resolution grid, nodes 1089..1377 --------------------
+     * The plotters address it at a fixed index (1089 = 33*33), so it has to be
+     * built even when the high-resolution grid was skipped.  Its start position
+     * and offset come from the second five-word group of the argument block,
+     * and it walks a 17x17 grid with the same height lookup. */
+    {
+        long mx = vars[11] & 255;
+        long my = vars[12] & 255;
+        long ox = vars[13], oy = vars[14], oz = vars[15];
+        long hx = vars[5], hy = vars[6], hz = vars[7];
+        long vxp = vars[8], vyp = vars[9], vzp = vars[10];
+        long row, col;
+
+        for (row = 0; row < 17; row++) {
+            for (col = 0; col < 17; col++) {
+                long h = (unsigned char)height_map[my][mx];
+                long *d = quick_height_table[h];
+
+                *out++ = ox - (d[0] >> 6);
+                *out++ = oy - (d[1] >> 6);
+                *out++ = oz - (d[2] >> 6);
+
+                ox += hx << 1;      /* the mid grid steps twice as far */
+                oy += hy << 1;
+                oz += hz << 1;
+                mx = (mx + 2) & 255;
+            }
+            ox -= (hx << 1) << 4;
+            oy -= (hy << 1) << 4;
+            oz -= (hz << 1) << 4;
+            ox += vxp << 1;
+            oy += vyp << 1;
+            oz += vzp << 1;
+            mx = (mx - 34) & 255;
+            my = (my + 2) & 255;
+        }
+    }
+
     return 0;
 }
 
