@@ -41,6 +41,7 @@
 /* Count of ship cels queued this frame (diagnostic). */
 long sf_ship_cels;
 long sf_quads_drawn;   /* diagnostic: quads filled this frame */
+long sf_rej_behind, sf_rej_clip, sf_rej_back;   /* rejection counts */
 long sf_ships_drawn;   /* diagnostic: ships plotted this frame */
 extern char *graphic_start_adr;   /* defined below, used above */
 long *graphic_rotated_coords_1;
@@ -1025,7 +1026,7 @@ void machine_code_land_plot(void)
                                 continue;
                             done = 1;
                             wx = camera_x_position;
-                            wy = camera_y_position - (3000L << 12);
+                            wy = camera_y_position - (400L << 12);
                             wz = camera_z_position;
                             ship->x_rot = 0;
                             ship->y_rot = 0;
@@ -1582,8 +1583,10 @@ void plot_graphic_links(unsigned char *links)
             for (i = 0; i < 4; i++)
                 if (iny[i] >= SF_POLY_CLIP_DIST)
                     all_behind = 0;
-            if (all_behind)
+            if (all_behind) {
+                sf_rej_behind++;
                 continue;
+            }
 
             for (i = 0; i < 4; i++) {
                 long y = iny[i], persp;
@@ -1605,15 +1608,17 @@ void plot_graphic_links(unsigned char *links)
             n = sf_clip_one(xs2, ys2, n, tx, ty, 1, -halfh, 1);
             if (n < 3) continue;
             n = sf_clip_one(tx, ty, n, xs2, ys2, 1, halfh, 0);
-            if (n < 3) continue;
+            if (n < 3) { sf_rej_clip++; continue; }
 
             /* Back-face rejection on the clipped outline. */
             ax = xs2[1] - xs2[0];
             ay = ys2[1] - ys2[0];
             bx = xs2[2] - xs2[1];
             by = ys2[2] - ys2[1];
-            if (!getenv("SF_NOBACK") && ax * by - ay * bx >= 0)
+            if (!getenv("SF_NOBACK") && ax * by - ay * bx >= 0) {
+                sf_rej_back++;
                 continue;
+            }
 
             for (i = 0; i < n; i++) {
                 xs2[i] += halfw;
@@ -1623,6 +1628,17 @@ void plot_graphic_links(unsigned char *links)
             sf_fill_poly(bm, xs2, ys2, n, 0x7BEF);
             sf_quads_drawn++;
         }
+
+    if (getenv("SF_TRACE")) {
+        static int shown2;
+        if (shown2 < 3) {
+            shown2++;
+            printf("LINKSTATS total=%ld behind=%ld clip=%ld back=%ld drawn=%ld\n",
+                   (long)count, sf_rej_behind, sf_rej_clip, sf_rej_back,
+                   (long)sf_quads_drawn);
+            fflush(NULL);
+        }
+    }
     }
 }
 
