@@ -961,6 +961,36 @@ void machine_code_land_plot(void)
     sf_celdata *cq = (sf_celdata *)cel_quad;
     long bucket;
 
+    /* The game only prepares and plots landscape outside a space mission:
+     * Draw_Frame.c calls rotate_land() under `if (planet_info.space_mission
+     * != 1)`, and this function returns before any land plotter otherwise.
+     * The demo is a space mission, so the land path is unreachable from the
+     * usual test setup.  SF_LAND forces it, which is the only way to exercise
+     * the terrain code outside a ground mission. */
+    if (getenv("SF_LAND")) {
+        extern void rotate_land(void);
+        extern long rotated_coords[3200][3];
+        static int shown;
+        long k, mnx = 0, mxx = 0, mny = 0, mxy = 0;
+
+        rotate_land();
+
+        if (getenv("SF_TRACE") && shown < 3) {
+            shown++;
+            for (k = 0; k < 33 * 33; k++) {
+                if (rotated_coords[k][0] < mnx) mnx = rotated_coords[k][0];
+                if (rotated_coords[k][0] > mxx) mxx = rotated_coords[k][0];
+                if (rotated_coords[k][1] < mny) mny = rotated_coords[k][1];
+                if (rotated_coords[k][1] > mxy) mxy = rotated_coords[k][1];
+            }
+            printf("LANDNODES x[%ld..%ld] y[%ld..%ld] node0=%ld,%ld,%ld\n",
+                   mnx, mxx, mny, mxy,
+                   (long)rotated_coords[0][0], (long)rotated_coords[0][1],
+                   (long)rotated_coords[0][2]);
+            fflush(NULL);
+        }
+    }
+
     sf_ship_cels = 0;
     sf_ships_drawn = 0;
     sf_quads_drawn = 0;
