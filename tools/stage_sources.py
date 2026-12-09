@@ -80,7 +80,7 @@ PORT_PATCHES = [
      "\t * before the pitch override below, so both apply to the same frame. */\n"
      "\tif ( getenv ( \"SF_SHIPALT\" ) && view_ship ) view_ship->z_pos = atol ( getenv ( \"SF_SHIPALT\" ) ) ;\n"
      "\tif ( getenv ( \"SF_TRACE\" ) && view_ship ) { static int shr ;\n"
-     "\t    if ( shr < 6 ) { shr ++ ;\n"
+     "\t    if ( ( shr ++ % 120 ) == 0 && shr < 2000 ) {\n"
      "\t        printf ( \"SHIPROT x=%ld y=%ld z=%ld  cam_x_rot=%ld cam_z_pos=%ld\\n\", \n"
      "\t                 (long) view_ship->x_rot, (long) view_ship->y_rot, (long) view_ship->z_rot,\n"
      "\t                 (long) camera_x_rotation, (long) camera_z_position ) ;\n"
