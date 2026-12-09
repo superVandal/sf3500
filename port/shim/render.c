@@ -984,11 +984,21 @@ void machine_code_land_plot(void)
                     if (g) {
                         if (getenv("SF_TRACE")) {
                             static int sh;
-                            if (sh < 4) {
+                            if (sh < 2) {
+                                int k;
                                 sh++;
                                 printf("SHIPG type=%ld g=%p off=%ld\n",
                                        (long)type, (void *)g,
                                        (long)*(long *)g);
+                                printf("SHIPHDR:");
+                                for (k = 0; k < 48; k++)
+                                    printf(" %02x", (unsigned char)g[k]);
+                                printf("\n");
+                                printf("SHIPHDR words:");
+                                for (k = 0; k < 40; k += 4)
+                                    printf(" [%d]=%08lx", k,
+                                           (unsigned long)*(long *)(g + k));
+                                printf("\n");
                                 fflush(NULL);
                             }
                         }
@@ -1528,14 +1538,17 @@ void rotate_graphic(long *move, long *centre)
     unsigned char *g = (unsigned char *)graphic_start_adr;
     unsigned char *node;
     long *out = graphic_rotated_coords_1;
-    long node_counter, radar, radar_nodes, total, i;
+    long node_counter, radar, radar_nodes, total, i, nibble_off;
     long x, y, z;
 
     if (!g || !move || !centre || !out)
         return;
 
-    node_counter = g[33];
-    radar = g[34];
+    /* This data had every 32-bit word byte-swapped on load, so a byte at
+     * offset i in the original now lives at i^3.  Reading the counts without
+     * that correction is what made the node count come out as zero. */
+    node_counter = g[33 ^ 3];
+    radar = g[34 ^ 3];
     /* The assembly rewrites the loop counter: when a radar count is present
      * the loop runs `radar` times, otherwise `node_counter` times. */
     if (radar == 0)
@@ -1544,14 +1557,16 @@ void rotate_graphic(long *move, long *centre)
     total = radar_nodes + radar;   /* == the original node count */
 
     node = g + 40;
+    (void)node;
     x = centre[0];
     y = centre[1];
     z = centre[2];
 
+    nibble_off = 40;                 /* movement bytes begin at graphic+40 */
     for (i = 0; i <= radar; i++) {
         int plane;
         for (plane = 0; plane < 3; plane++) {
-            unsigned char b = *node++;
+            unsigned char b = g[(nibble_off++) ^ 3];
             long shift, mx, my, mz;
             int sub, right;
 
