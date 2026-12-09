@@ -8,14 +8,24 @@
 # It does not include the game's data files: those are copyrighted, and this
 # package only ships code.  You put the SF_Resources folder from your own disc
 # into resources/ after copying.
+#
+# The layout follows the TreeFrogUI Ports Collection conventions, which are
+# stricter than they look:
+#   - config.json needs schema_version, id, launcher and launch.type
+#   - boxart.png is REQUIRED - without it the port does not appear in the menu
+#   - the device runs run.sh from the port folder, with the executable beside it
+# Getting any of those wrong gives no error on the device, just a port that
+# never shows up.
 # ---------------------------------------------------------------------------
 """Assemble the native port's TreeFrogUI package.
 
 Creates dist/starfighter-native/ containing:
 
-    bin/starfighter        the cross-built MIPS binary
+    starfighter            the cross-built MIPS executable
     run.sh                 launcher (sets up paths, checks for game data)
-    config.json            TreeFrogUI metadata
+    config.json            TreeFrogUI metadata (schema_version 1)
+    boxart.png             menu artwork - required, or the port is not listed
+    .requires_game_data    marker: the user must supply the game's files
     README.txt             what works, what does not, what to copy
     resources/             empty; you put SF_Resources here
 
@@ -26,10 +36,32 @@ import shutil
 import stat
 from pathlib import Path
 
+from PIL import Image
+
 ROOT = Path(__file__).resolve().parent.parent
 DEV = ROOT / "port" / "device" / "native"
 BINARY = ROOT / "build_mips" / "starfighter"
 DIST = ROOT / "dist" / "starfighter-native"
+ART = ROOT / "doc" / "screenshot-native-groundmission.png"
+
+LAUNCHER = "Star Fighter 3000 Native.sh"
+
+CONFIG = """{
+  "schema_version": 1,
+  "id": "starfighter-native",
+  "name": "Star Fighter 3000 Native",
+  "launcher": "%s",
+  "launch": {
+    "type": "native",
+    "binary": "starfighter"
+  },
+  "required_file_sets": [
+    ["resources/SF_Resources"]
+  ],
+  "setup_guide": "docs/setup/starfighter-native.md",
+  "setup_guide_url": "https://github.com/superVandal/sf3500"
+}
+""" % LAUNCHER
 
 README = """Star Fighter 3000 - native port
 ================================
@@ -44,14 +76,14 @@ What works
   sprites        planets, starfield and the game's sprites
   ships          fuselage, wings and per-face shading
   sound          the game's samples load and mix
+  display        854x480 framebuffer, scaled 2x and pillarboxed
 
 What does not
 -------------
-  missions       the port runs the attract demo, which is a space mission,
-                 with the landscape path forced on.  It cannot yet start a
-                 real ground mission.
-  music          untested
-  horizon        the coarsest landscape levels are approximated
+  missions       it runs the attract demo with a ground mission selected, not
+                 the full mission progression
+  music          the demo never loads music, so that path is untested
+  mid-distance   the coarsest landscape level is not implemented
 
 Installing
 ----------
@@ -59,11 +91,12 @@ Installing
 2. Copy the SF_Resources folder from your own Star Fighter 3000 disc into:
        <SD card>/roms/ports/starfighter-native/resources/SF_Resources/
    This package ships no game data - only code.
-3. Start it from TreeFrogUI under Games -> Ports.
+3. Copy the launcher "Star Fighter 3000 Native.sh" to <SD card>/roms/ports/
+4. Start it from TreeFrogUI under Games -> Ports.
 
 If you would rather not extract files from the disc, use the emulator port in
 the sibling "starfighter" folder instead: it reads a disc image directly and
-plays the whole game, at about 12 fps.
+plays the whole game.
 
 Building
 --------
@@ -79,24 +112,33 @@ def main():
 
     if DIST.exists():
         shutil.rmtree(DIST)
-
-    (DIST / "bin").mkdir(parents=True)
     (DIST / "resources").mkdir(parents=True)
 
-    shutil.copy2(BINARY, DIST / "bin" / "starfighter")
-    # the card is often exFAT/FAT, which loses the executable bit on copy, so
-    # the launcher is made executable here and the README says to re-check it
+    # the executable sits beside run.sh, which is where the device launch
+    # command expects it
+    shutil.copy2(BINARY, DIST / "starfighter")
+
     for name in ("run.sh",):
         shutil.copy2(DEV / name, DIST / name)
-        # The device runs these with /bin/sh, which fails on CRLF line endings
-        # ('bad interpreter').  Windows' checkout and editors both introduce
-        # them, so normalise rather than trust the source file.
-        raw = (DIST / name).read_bytes()
-        (DIST / name).write_bytes(raw.replace(b"\r\n", b"\n"))
         mode = (DIST / name).stat().st_mode
         (DIST / name).chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        # /bin/sh on the device fails on CRLF ('bad interpreter'), and Windows
+        # checkouts and editors both introduce them - normalise, never trust.
+        raw = (DIST / name).read_bytes()
+        (DIST / name).write_bytes(raw.replace(b"\r\n", b"\n"))
 
-    shutil.copy2(DEV / "config.json", DIST / "config.json")
+    (DIST / "config.json").write_text(CONFIG, encoding="utf-8")
+    (DIST / ".requires_game_data").write_bytes(b"")
+
+    # boxart is mandatory: TreeFrogUI lists a port in the menu only if it has
+    # artwork, and silently omits it otherwise
+    if ART.exists():
+        im = Image.open(ART).convert("RGB")
+        im.thumbnail((320, 240))
+        im.save(DIST / "boxart.png")
+    else:
+        raise SystemExit(f"missing boxart source: {ART}")
+
     (DIST / "README.txt").write_text(README, encoding="utf-8")
     (DIST / "resources" / "PUT_GAME_DATA_HERE.txt").write_text(
         "Copy SF_Resources from your own disc into this folder.\n"
@@ -105,9 +147,9 @@ def main():
 
     size = sum(f.stat().st_size for f in DIST.rglob("*") if f.is_file())
     print(f"wrote {DIST}")
-    print(f"  binary : {(DIST / 'bin' / 'starfighter').stat().st_size:,} bytes")
-    print(f"  package: {size:,} bytes (no game data included)")
-    print("Install: copy the 'starfighter-native' folder to <SD>/roms/ports/")
+    print(f"  executable : {(DIST / 'starfighter').stat().st_size:,} bytes")
+    print(f"  package    : {size:,} bytes (no game data included)")
+    print(f"  launcher   : copy {LAUNCHER} to <SD>/roms/ports/")
 
 
 if __name__ == "__main__":

@@ -10,17 +10,19 @@
 # whole game; this one is a work in progress (see README.txt).
 
 PORT_DIR=$(cd "$(dirname "$0")" && pwd)
-BIN="$PORT_DIR/bin/starfighter"
+BIN="$PORT_DIR/starfighter"
 DATA="$PORT_DIR/resources"
 
-echo "Star Fighter 3000 - native"
+echo "Star Fighter 3000 - NATIVE port"
 echo "port: $PORT_DIR"
 
-if [ ! -x "$BIN" ]; then
-    echo "ERROR: $BIN is missing or not executable."
+if [ ! -f "$BIN" ]; then
+    echo "ERROR: $BIN is missing."
     echo "Re-copy the port folder to the SD card."
+    sleep 4
     exit 1
 fi
+chmod +x "$BIN" 2>/dev/null
 
 if [ ! -d "$DATA/SF_Resources" ]; then
     echo "ERROR: game data not found."
@@ -28,8 +30,9 @@ if [ ! -d "$DATA/SF_Resources" ]; then
     echo "Copy the SF_Resources folder from your own Star Fighter 3000 disc"
     echo "into:  $DATA/SF_Resources"
     echo
-    echo "The emulator port in ../starfighter can read a disc image directly"
-    echo "and does not need this step."
+    echo "The emulator port in ../starfighter reads a disc image directly and"
+    echo "does not need this step."
+    sleep 6
     exit 1
 fi
 
@@ -37,22 +40,19 @@ fi
 SF_DATA_ROOT="$DATA/"
 export SF_DATA_ROOT
 
-# Drop any capture settings the user may have left in the environment; on the
-# handheld we want the real display and no debug dumping.
+# Drop any capture settings that may have leaked in from a desktop session; on
+# the handheld we want the real display and no debug dumping.
 unset SF_DUMP
 unset SF_FB_FILE
+unset SF_TRACE
 
-# The attract demo is a space mission, so force the landscape path to have
-# anything to look at.  SF_STARTDEMO makes the title sequence expire at once.
+# The attract demo loads level 4 with a random mission, and most of those are
+# space missions where the game never draws landscape. Mission 2 of level 4 is
+# a ground mission, so the game's own camera and landscape path run properly.
 SF_STARTDEMO=1
-# Which mission the attract demo loads. The demo picks level 4 with a random
-# mission, and most of those are space missions - where the game itself never
-# draws landscape. Mission 2 of level 4 is a ground mission, so the game's own
-# camera and landscape path run properly, with no forcing.
 SF_DEMOMISSION=4,2
-# Tilt the view down so more ground is visible. This is a viewing choice, not a
-# repair: the game's own pitch is level, which is correct, and level flight sees
-# the ground low in the frame. On a small screen the extra ground reads better.
+# Tilt the view down so more ground is visible. A viewing choice, not a repair:
+# level flight is correct and sees the ground low in the frame.
 SF_PITCH=128
 export SF_STARTDEMO SF_DEMOMISSION SF_PITCH
 

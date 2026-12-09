@@ -11,14 +11,14 @@ What works
   sprites        planets, starfield and the game's sprites
   ships          fuselage, wings and per-face shading
   sound          the game's samples load and mix
+  display        854x480 framebuffer, scaled 2x and pillarboxed
 
 What does not
 -------------
-  missions       the port runs the attract demo, which is a space mission,
-                 with the landscape path forced on.  It cannot yet start a
-                 real ground mission.
-  music          untested
-  horizon        the coarsest landscape levels are approximated
+  missions       it runs the attract demo with a ground mission selected, not
+                 the full mission progression
+  music          the demo never loads music, so that path is untested
+  mid-distance   the coarsest landscape level is not implemented
 
 Installing
 ----------
@@ -26,11 +26,12 @@ Installing
 2. Copy the SF_Resources folder from your own Star Fighter 3000 disc into:
        <SD card>/roms/ports/starfighter-native/resources/SF_Resources/
    This package ships no game data - only code.
-3. Start it from TreeFrogUI under Games -> Ports.
+3. Copy the launcher "Star Fighter 3000 Native.sh" to <SD card>/roms/ports/
+4. Start it from TreeFrogUI under Games -> Ports.
 
 If you would rather not extract files from the disc, use the emulator port in
 the sibling "starfighter" folder instead: it reads a disc image directly and
-plays the whole game, at about 12 fps.
+plays the whole game.
 
 Building
 --------
