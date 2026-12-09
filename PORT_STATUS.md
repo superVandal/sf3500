@@ -2234,8 +2234,55 @@ That is a materially smaller job than the "137 routines" figure I quoted from a
 label count last night. Most of those labels belong to the mid/full resolution
 and sea variants, which are refinements on top of the low-resolution path.
 
+## Round 126: fast_rotation's contract, in full
+
+Checked the build first: `sources()` uses `SRC.rglob("*.c")`, so **every C file
+in build3do/src is already compiled, `Rotate_Land.c` included.** And
+`Draw_Frame.c:408` calls `rotate_land()` every frame. So the whole terrain setup
+runs - it just calls a stub:
+
+```
+port/shim/autostubs.c:  long fast_rotation() { return 0; }   /* SDK fn stub */
+```
+
+`fast_rotation` documents its own argument layout at Plot_Land.s:32, which is
+the specification needed to implement it:
+
+```
+r0 = misc_data (word indices below)
+r1 = resolution
+
+ 0  land x start pos        (0-255 index into landscape_heights)
+ 1  land y start pos
+ 2  offset_x
+ 3  offset_y
+ 4  offset_z
+ 5  hoz_x
+ 6  hoz_y
+ 7  hoz_z
+ 8  vert_x
+ 9  vert_y
+10  vert_z
+11  land x start pos outer
+12  land y start pos outer
+13  offset x outer
+14  offset y outer
+15  offset z outer
+...  the same five-word group repeats for outer 2, 3, 4 and 5
+```
+
+`landscape_loop` (Plot_Land.s:199) is the inner loop and matches it exactly: per
+node, read a height byte at `(y<<8) + x` with both masked to 0-255, look up the
+pre-rotated delta in `quick_height_table`, subtract `delta >> 6` from the current
+position, store three longs, then advance the position by the horizontal step.
+After a row it steps back 32 and adds the vertical step.
+
+So `fast_rotation` is: for each of the outer levels, walk a 33x33 grid of that
+form into the node array. No trigonometry - the rotation is done by
+`Rotate_Land.c` before the call, which is why the steps are plain vectors.
+
 ## Immediate next steps
 
-1. Stage `Rotate_Land.c` and see what it needs from the shim.
-2. Implement `fast_rotation` against its table layout.
-3. Implement `plot_land_section_3`, with the two cull tests and no clipping.
+1. Implement `fast_rotation` in C from the table above.
+2. Implement `plot_land_section_3`, with its two cull tests and no clipping.
+3. Compare against doc/screenshot-terrain.png.
