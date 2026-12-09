@@ -1046,7 +1046,7 @@ void machine_code_land_plot(void)
                                 continue;
                             done = 1;
                             wx = camera_x_position;
-                            wy = camera_y_position - (3000L << 12);
+                            wy = camera_y_position - (6000L << 12);
                             wz = camera_z_position;
                             ship->x_rot = 0;
                             ship->y_rot = 0;
