@@ -1052,6 +1052,15 @@ void machine_code_land_plot(void)
      * The demo is a space mission, so the land path is unreachable from the
      * usual test setup.  SF_LAND forces it, which is the only way to exercise
      * the terrain code outside a ground mission. */
+    if (getenv("SF_GROUND") || getenv("SF_LAND")) {
+        /* The mission loader sets this from the disc's mission data, and the
+         * whole land path hangs off it.  Forcing it to zero makes the game
+         * take the ground-mission branch in Draw_Frame.c on the next frame,
+         * which is the only way to see terrain from the space demo. */
+        extern planet_data planet_info;
+        planet_info.space_mission = 0;
+    }
+
     if (getenv("SF_LAND")) {
         extern void rotate_land(void);
         extern long rotated_coords[3200][3];
@@ -1088,6 +1097,24 @@ void machine_code_land_plot(void)
                    (long)rotated_coords[0][0], (long)rotated_coords[0][1],
                    (long)rotated_coords[0][2]);
             fflush(NULL);
+        }
+    }
+
+    /* Terrain, when this is a ground mission.  The nodes have already been
+     * built by rotate_land() from Draw_Frame.c, so all that is left is to
+     * project them and walk the sections. */
+    {
+        extern planet_data planet_info;
+        if (planet_info.space_mission == 0) {
+            Bitmap *lbm = sf_current_bitmap();
+            if (lbm && lbm->bm_Buffer) {
+                long halfw = (long)lbm->bm_Width / 2;
+                long halfh = (long)lbm->bm_Height / 2;
+                long sec;
+                sf_project_land();
+                for (sec = 0; sec < 4; sec++)
+                    sf_land_section(sec * 17, halfw, halfh, lbm);
+            }
         }
     }
 
