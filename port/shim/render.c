@@ -1922,6 +1922,19 @@ void sf_flush_quads(void)
         if (shq < 4) { shq++; printf("FLUSH quads=%ld\n", total); fflush(NULL); }
     }
 
+    if (getenv("SF_TRACE")) {
+        static int shownc;
+        if (shownc < 4 && total > 0) {
+            long k, terr = 0;
+            shownc++;
+            for (k = 0; k < total; k++)
+                if (sf_quad_colour[k] == 0x8410 || sf_quad_colour[k] == 0x528A)
+                    terr++;
+            printf("FLUSHQ total=%ld terrain_coloured=%ld\n", total, terr);
+            fflush(NULL);
+        }
+    }
+
     sf_in_flush = 1;
     for (n = 0; n < total; n++) {
         Bitmap *bm = sf_current_bitmap();

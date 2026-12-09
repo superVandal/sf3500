@@ -676,7 +676,8 @@ Err DisplayScreen(Item screenItem0, Item screenItem1)
             (long)sf_render_frames, sf_last_flush, (void*)sf_screen_ctx); fflush(NULL); }
     }
     if (want && *want && !dumped &&
-        sf_last_flush > 0 && sf_screen_ctx) {
+        sf_last_flush > 300 && sf_screen_ctx) {   /* a busy frame: early
+        * ones only have a handful of polygons and capture nothing useful */
         u32 i;
         for (i = 0; i < sf_screen_ctx->sc_NumScreens; i++) {
             char path[256];
