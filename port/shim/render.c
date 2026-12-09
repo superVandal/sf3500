@@ -1604,6 +1604,40 @@ extern long quick_height_table[256][4];
 extern char height_map[256][256];
 extern long rotated_coords[3200][3];
 
+/* rotate_land_node_from_c - rotate one landscape vector.
+ *
+ * Maths_Stuff.s:421.  The data block is six words: x, y, z position, then the
+ * x, y and z rotations (1024 to a circle, stored << 10).  The rotated position
+ * is written back over the first three words.
+ *
+ * This was a stub returning zero, which is why the landscape grid steps
+ * hoz_x..vert_z were always zero: Rotate_Land.c builds them by calling this,
+ * so the grid never rotated and never followed the camera, and terrain
+ * projected to the same place whatever the camera did.
+ */
+void rotate_land_node_from_c(long *d)
+{
+    long x, y, z, ax, ay, az;
+
+    if (!d)
+        return;
+
+    x = d[0];
+    y = d[1];
+    z = d[2];
+    ax = d[3] >> 10;
+    ay = d[4] >> 10;
+    az = d[5] >> 10;
+
+    sf_rot_x(&x, &y, ax);
+    sf_rot_y(&y, &z, ay);
+    sf_rot_z(&x, &z, az);
+
+    d[0] = x;
+    d[1] = y;
+    d[2] = z;
+}
+
 long fast_rotation(long *vars, long res)
 {
     long bx = quick_height_table[0][0];

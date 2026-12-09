@@ -77,7 +77,6 @@ unsigned char planet_2_z_pos[8192] __attribute__((aligned(8)));   /* data stub *
 long plot_land_constants() { return 0; }   /* SDK fn stub */
 long plot_stars() { return 0; }   /* SDK fn stub */
 long rotate_2d_node() { return 0; }   /* SDK fn stub */
-long rotate_land_node_from_c() { return 0; }   /* SDK fn stub */
 long rotate_node_from_c() { return 0; }   /* SDK fn stub */
 long rotate_sky_node() { return 0; }   /* SDK fn stub */
 long setup_collision_constants() { return 0; }   /* SDK fn stub */
