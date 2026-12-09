@@ -15,6 +15,14 @@ Usage:
 import argparse
 import struct
 import sys
+
+# Symbol and library names come from the binary and are not always
+# representable in the console's code page; a UnicodeEncodeError here
+# used to abort the whole check, which looked like a failed build.
+try:
+    sys.stdout.reconfigure(errors='replace')
+except Exception:
+    pass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
