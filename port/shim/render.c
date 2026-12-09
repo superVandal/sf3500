@@ -1157,7 +1157,24 @@ void machine_code_land_plot(void)
                     /* The mid-resolution grid is a single 17x17 block at index
                      * 1089 and covers everything beyond the near grid, which is
                      * what stretches the ground out to the horizon. */
-                    sf_land_section(1089, halfw, halfh, lbm, 0, 0, 17);
+                    {
+                        long before = sf_land_cells;
+                        long dmin = 1 << 30, dmax = -(1 << 30), k;
+                        for (k = 1089; k < 1089 + 289; k++) {
+                            if (sf_land_depth[k] < dmin) dmin = sf_land_depth[k];
+                            if (sf_land_depth[k] > dmax) dmax = sf_land_depth[k];
+                        }
+                        sf_land_section(1089, halfw, halfh, lbm, 0, 0, 17);
+                        if (getenv("SF_TRACE")) {
+                            static int shownmid;
+                            if (shownmid < 3) {
+                                shownmid++;
+                                printf("MIDGRID depth[%ld..%ld] cells=%ld\n",
+                                       dmin, dmax, sf_land_cells - before);
+                                fflush(NULL);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1225,6 +1242,24 @@ void machine_code_land_plot(void)
                     for (sec = 0; sec < 4; sec++)
                         sf_land_section(bases[sec], halfw, halfh, lbm,
                                     (sec / 2) * 16, (sec % 2) * 16, 33);
+
+                    /* Then the coarser grid at 1089, which covers the ground
+                     * from the near grid's edge out to the horizon. */
+                    {
+                        long before = sf_land_cells;
+                        sf_land_section(1089, halfw, halfh, lbm, 0, 0, 17);
+                        if (getenv("SF_TRACE")) {
+                            static int shownmid2;
+                            if (shownmid2 < 3) {
+                                shownmid2++;
+                                printf("MIDGRID cells=%ld depth0=%ld\n",
+                                       sf_land_cells - before,
+                                       (long)sf_land_depth[1089]);
+                                fflush(NULL);
+                            }
+                        }
+                    }
+
                     if (getenv("SF_TRACE")) {
                         static int shownland;
                         if (shownland < 3) {
