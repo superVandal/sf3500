@@ -1239,8 +1239,10 @@ void do_perspective(long *src, long *pex, long *dst, long count)
 
         if (y < 0)
             y = -y;
-        if (y > (16384L * 16))
-            y = 16384L * 16;
+        /* pex_table has 16384 entries indexed by (y>>4), so cap y one entry
+         * short of the end rather than exactly on it. */
+        if (y > (16383L * 16))
+            y = 16383L * 16;
         persp = pex[(y & ~63L) >> 4];
 
         dst[i * 4 + 0] = (long)(((long long)src[i * 4 + 0] * persp) >> 16);
@@ -1498,10 +1500,26 @@ void plot_graphic_links(unsigned char *links)
             rot[i3 * 4 + 1] < SF_POLY_CLIP_DIST)
             continue;
 
-        xs[0] = scr[i0 * 2 + 0]; ys[0] = scr[i0 * 2 + 1];
-        xs[1] = scr[i1 * 2 + 0]; ys[1] = scr[i1 * 2 + 1];
-        xs[2] = scr[i2 * 2 + 0]; ys[2] = scr[i2 * 2 + 1];
-        xs[3] = scr[i3 * 2 + 0]; ys[3] = scr[i3 * 2 + 1];
+        {
+            /* Faces that cross the near plane are culled rather than clipped,
+             * so the survivors can still project far outside the screen.  Clamp
+             * their corners; without this they smear across the whole frame. */
+            long lim = 2000;
+            long v;
+            int k;
+            long ii[4];
+            ii[0] = i0; ii[1] = i1; ii[2] = i2; ii[3] = i3;
+            for (k = 0; k < 4; k++) {
+                v = scr[ii[k] * 2 + 0];
+                if (v > lim) v = lim;
+                if (v < -lim) v = -lim;
+                xs[k] = v;
+                v = scr[ii[k] * 2 + 1];
+                if (v > lim) v = lim;
+                if (v < -lim) v = -lim;
+                ys[k] = v;
+            }
+        }
 
         /* Back-face rejection: sign of the cross product of the first two
          * edges, the same test the assembly performs. */
