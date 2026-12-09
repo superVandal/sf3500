@@ -1788,6 +1788,22 @@ void rotate_graphic(long *move, long *centre)
         out[i * 4 + 2] = z;
     }
 
+    if (getenv("SF_TRACE")) {
+        static int shown4;
+        if (shown4 < 2) {
+            long k;
+            shown4++;
+            printf("NODES centre=%ld,%ld,%ld loop=%ld\n",
+                   (long)centre[0], (long)centre[1], (long)centre[2],
+                   (long)(radar + 1));
+            for (k = 0; k < 8 && k <= radar; k++)
+                printf("NODES[%ld] = %ld,%ld,%ld\n", k,
+                       (long)out[k * 4 + 0], (long)out[k * 4 + 1],
+                       (long)out[k * 4 + 2]);
+            fflush(NULL);
+        }
+    }
+
     if (radar_nodes <= 0 && perspective_table && graphic_screen_coords_1)
         do_perspective(out, perspective_table, graphic_screen_coords_1, total);
 }
