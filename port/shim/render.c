@@ -55,6 +55,9 @@ long sf_dbg_n;
 /* Forward declarations for the polygon routines, which are defined below. */
 void sf_setup_ship_rotations(ship_stack *ship, long move[9]);
 void rotate_graphic(long *move, long *centre);
+
+
+
 void plot_graphic_links(unsigned char *links);
 
 
@@ -1002,6 +1005,10 @@ void machine_code_land_plot(void)
                                 fflush(NULL);
                             }
                         }
+                        /* The ship world's y axis runs opposite to the
+                         * camera's; without this every face is behind the
+                         * camera and gets culled. */
+                        rel[1] = -rel[1];
                         centre[0] = rel[0];
                         centre[1] = rel[1];
                         centre[2] = rel[2];
@@ -1345,8 +1352,30 @@ void sf_rotate_node_test(void)
 
 /* Fill a convex quad given four screen-space corners.  This stands in for the
  * polygon part of the cel engine, which the 3DO did in hardware. */
+/* Polygons are queued during draw_frame and painted afterwards, because the
+ * frame is cleared between the two. */
+#define SF_MAX_QUADS 8192
+static long sf_quad_buf[SF_MAX_QUADS][8];
+static unsigned short sf_quad_colour[SF_MAX_QUADS];
+static long sf_quad_count;
+static int  sf_in_flush;
+
 static void sf_fill_quad(Bitmap *bm, long *xs, long *ys, unsigned short colour)
 {
+    if (!sf_in_flush) {
+        long k;
+        if (sf_quad_count < SF_MAX_QUADS) {
+            for (k = 0; k < 4; k++) {
+                sf_quad_buf[sf_quad_count][k * 2 + 0] = xs[k];
+                sf_quad_buf[sf_quad_count][k * 2 + 1] = ys[k];
+            }
+            sf_quad_colour[sf_quad_count] = colour;
+            sf_quad_count++;
+        }
+        return;
+    }
+
+
     long top = ys[0], bot = ys[0];
     long i, y;
     unsigned short *buf;
@@ -1394,6 +1423,30 @@ static void sf_fill_quad(Bitmap *bm, long *xs, long *ys, unsigned short colour)
  * Simplification: the assembly has an elaborate clipping path for faces that
  * cross the near plane; this version culls them instead.  That loses geometry
  * very close to the camera but cannot corrupt anything. */
+/* Paint the queued quads.  Called from the present path, after the frame has
+ * been cleared - the moment the 3DO's cel engine would have drawn them. */
+void sf_flush_quads(void)
+{
+    long n, total = sf_quad_count;
+
+    sf_in_flush = 1;
+    for (n = 0; n < total; n++) {
+        Bitmap *bm = sf_current_bitmap();
+        long xs[4], ys[4];
+        int k;
+
+        if (!bm)
+            break;
+        for (k = 0; k < 4; k++) {
+            xs[k] = sf_quad_buf[n][k * 2 + 0];
+            ys[k] = sf_quad_buf[n][k * 2 + 1];
+        }
+        sf_fill_quad(bm, xs, ys, sf_quad_colour[n]);
+    }
+    sf_in_flush = 0;
+    sf_quad_count = 0;
+}
+
 void plot_graphic_links(unsigned char *links)
 {
     long count, n;

@@ -654,8 +654,11 @@ void sf_dump_now(const char *path)
                     path);
 }
 
+extern void sf_flush_quads(void);
+
 Err DisplayScreen(Item screenItem0, Item screenItem1)
 {
+    sf_flush_quads();   /* polygons are painted after the frame clear */
     static int dumped;
     static int calls;
     const char *want = getenv("SF_DUMP");
