@@ -976,6 +976,7 @@ static void sf_fill_poly(Bitmap *bm, long *xs, long *ys, long count,
 static long sf_land_sx[3200];
 static long sf_land_sy[3200];
 static long sf_land_depth[3200];
+static long sf_land_cells;
 
 static void sf_project_land(void)
 {
@@ -1036,6 +1037,7 @@ static void sf_land_section(long base, long halfw, long halfh, Bitmap *bm)
 
             sf_fill_poly(bm, xs, ys, 4, (unsigned short)(s2 | s3 | s1));
             sf_quads_drawn++;
+            sf_land_cells++;
         }
     }
 }
@@ -1052,6 +1054,15 @@ void machine_code_land_plot(void)
      * The demo is a space mission, so the land path is unreachable from the
      * usual test setup.  SF_LAND forces it, which is the only way to exercise
      * the terrain code outside a ground mission. */
+    if (getenv("SF_ALT")) {
+        /* Ground missions put the camera a few kilometres up; the space demo
+         * leaves it far higher, which is why every terrain node ends up behind
+         * the viewer.  SF_ALT forces a ground-like altitude so the land path
+         * can be exercised. */
+        extern long camera_z_position;
+        camera_z_position = atol(getenv("SF_ALT"));
+    }
+
     if (getenv("SF_GROUND") || getenv("SF_LAND")) {
         /* The mission loader sets this from the disc's mission data, and the
          * whole land path hangs off it.  Forcing it to zero makes the game
@@ -1079,8 +1090,13 @@ void machine_code_land_plot(void)
 
                 /* The 33x33 grid holds four 17x17 sections across and down,
                  * each starting 17 nodes after the last. */
-                for (sec = 0; sec < 4; sec++)
-                    sf_land_section(sec * 17, halfw, halfh, lbm);
+                /* A 33x33 grid holds four 17x17 sections, at rows 0 and 16
+                 * and columns 0 and 16. */
+                {
+                    static const long bases[4] = { 0, 16, 16 * 33, 16 * 33 + 16 };
+                    for (sec = 0; sec < 4; sec++)
+                        sf_land_section(bases[sec], halfw, halfh, lbm);
+                }
             }
         }
 
@@ -1112,8 +1128,11 @@ void machine_code_land_plot(void)
                 long halfh = (long)lbm->bm_Height / 2;
                 long sec;
                 sf_project_land();
-                for (sec = 0; sec < 4; sec++)
-                    sf_land_section(sec * 17, halfw, halfh, lbm);
+                {
+                    static const long bases[4] = { 0, 16, 16 * 33, 16 * 33 + 16 };
+                    for (sec = 0; sec < 4; sec++)
+                        sf_land_section(bases[sec], halfw, halfh, lbm);
+                }
             }
         }
     }
