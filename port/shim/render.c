@@ -1513,6 +1513,21 @@ void plot_graphic_links(unsigned char *links)
     count = *(long *)links;
     p = links + 4;
 
+    if (getenv("SF_ONESHIP")) {
+        static int shown;
+        if (shown < 3) {
+            shown++;
+            printf("LINKS count=%ld first4=%ld,%ld,%ld,%ld flag=%d"
+                   " rot0=%ld,%ld,%ld\n",
+                   (long)count,
+                   (long)*(long *)(p + 0), (long)*(long *)(p + 4),
+                   (long)*(long *)(p + 8), (long)*(long *)(p + 12),
+                   (int)p[16],
+                   (long)rot[0], (long)rot[1], (long)rot[2]);
+            fflush(NULL);
+        }
+    }
+
     for (n = 0; n < count; n++, p += 20) {
         long i0 = *(long *)(p + 0);
         long i1 = *(long *)(p + 4);
