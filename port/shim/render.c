@@ -1001,7 +1001,8 @@ static void sf_project_land(void)
 }
 
 /* Draw one section: 16x16 cells starting at node base. */
-static void sf_land_section(long base, long halfw, long halfh, Bitmap *bm)
+static void sf_land_section(long base, long halfw, long halfh, Bitmap *bm,
+                            long base_row, long base_col)
 {
     long row, col;
 
@@ -1033,14 +1034,27 @@ static void sf_land_section(long base, long halfw, long halfh, Bitmap *bm)
             xs[2] = sf_land_sx[n3] + halfw; ys[2] = sf_land_sy[n3] + halfh;
             xs[3] = sf_land_sx[n2] + halfw; ys[3] = sf_land_sy[n2] + halfh;
 
-            /* face normal in screen space, for a little shading */
-            s0 = (xs[1] - xs[0]) * (ys[2] - ys[1]) -
-                 (ys[1] - ys[0]) * (xs[2] - xs[1]);
-            s1 = 10 + (s0 != 0 ? 6 : 0);
-            if (s1 < 6) s1 = 6;
-            if (s1 > 31) s1 = 31;
-            s2 = s1 << 11;
-            s3 = (s1 << 1) << 5;
+            /* Colour by height, the way the 3DO version does: sea below the
+             * shoreline, greens on the lowlands, browns and greys above.  The
+             * height is the same byte Rotate_Land.c samples, so this reads the
+             * map rather than inventing a shade. */
+            {
+                long hh = (unsigned char)height_map[(base_row + row) & 255]
+                                                  [(base_col + col) & 255];
+                s2 = hh;                        /* reuse as the height */
+            }
+            if (s2 < 17) {
+                /* sea */
+                s1 = 1;  s3 = 10;  s0 = 24;
+            } else if (s2 < 34) {
+                s1 = 3;  s3 = 26;  s0 = 6;
+            } else if (s2 < 52) {
+                s1 = 8;  s3 = 30;  s0 = 8;
+            } else if (s2 < 66) {
+                s1 = 18; s3 = 20;  s0 = 8;
+            } else {
+                s1 = 24; s3 = 24;  s0 = 24;
+            }
 
             if (getenv("SF_TRACE")) {
                 static int showncell;
@@ -1051,7 +1065,8 @@ static void sf_land_section(long base, long halfw, long halfh, Bitmap *bm)
                     fflush(NULL);
                 }
             }
-            sf_fill_poly(bm, xs, ys, 4, (unsigned short)(s2 | s3 | s1));
+            sf_fill_poly(bm, xs, ys, 4,
+                         (unsigned short)((s1 << 11) | ((s3 << 1) << 5) | s0));
             sf_quads_drawn++;
             sf_land_cells++;
         }
@@ -1122,7 +1137,8 @@ void machine_code_land_plot(void)
                 {
                     static const long bases[4] = { 0, 16, 16 * 33, 16 * 33 + 16 };
                     for (sec = 0; sec < 4; sec++)
-                        sf_land_section(bases[sec], halfw, halfh, lbm);
+                        sf_land_section(bases[sec], halfw, halfh, lbm,
+                                    (sec / 2) * 16, (sec % 2) * 16);
                 }
             }
         }
@@ -1167,7 +1183,8 @@ void machine_code_land_plot(void)
                     sf_land_cells = 0;
                     sf_land_cells_seen = 0;
                     for (sec = 0; sec < 4; sec++)
-                        sf_land_section(bases[sec], halfw, halfh, lbm);
+                        sf_land_section(bases[sec], halfw, halfh, lbm,
+                                    (sec / 2) * 16, (sec % 2) * 16);
                     if (getenv("SF_TRACE")) {
                         static int shownland;
                         if (shownland < 3) {
