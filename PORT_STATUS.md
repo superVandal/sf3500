@@ -2137,7 +2137,68 @@ Also worth recording: the emulator port already draws terrain correctly
 (doc/screenshot-terrain.png), because it runs the game's own code. Anyone
 wanting to see missions over land on the handheld has that path today.
 
+## Round 124: terrain data model, and the entry conditions
+
+Started the land renderer by reading its entry point rather than a section
+routine in isolation.
+
+`machine_code_land_plot` (Plot_Land.s:1240) branches on `space_mission_or_wot`:
+
+```
+plot_list_pointer = 127
+if (space_mission_or_wot == 1)      ; space mission
+    plot_sorted_graphics()
+    return                          ; <-- no terrain, ever
+else
+    full / mid / low / low_low land plotter by land_resolution
+```
+
+**That is why this port has never drawn terrain: the demo is a space mission,
+so the game itself skips the land path entirely.** The reference frame
+`doc/screenshot-terrain.png` came from the Opera harness, which reaches a ground
+mission through the menu.
+
+The four plotters nest:
+
+| resolution | draws |
+|---|---|
+| full | low_res + mid_res + sorted_land_plotter |
+| mid | low_res + mid_res |
+| low | low_res |
+| low_low | graphics only, no land |
+
+So `low_res_sorted_land_plotter` (line 1717) is the base: 15 layers, each drawing
+four corner sections plus the edges between them, all through
+`plot_land_section_3`.
+
+**The data model, from plot_land_section_3's own header (line 2762):**
+
+```
+r0 = node index of the section's top-left corner
+r1 = land_x_pos, r2 = land_y_pos
+
+landscape nodes are pre-rotated into rotated_coords: 3 longs per node
+grid is 17 x 17 nodes per section
+each section is 4096*4 units across
+height comes from landscape_heights, 1 unit = 256
+a 45 degree incline is 16*4 height units
+```
+
+and it culls with two cheap tests before touching a pixel:
+
+```
+if (node.y < 8192)        return      ; well behind the camera
+if (|node.x| >= node.y + 40960) return ; off the left or right
+```
+
+There is deliberately no near-plane clipping: the comment says these sections are
+only plotted in the distance, where clipping cannot happen. That is a useful
+simplification to inherit rather than redesign.
+
 ## Immediate next steps
 
-1. The native renderer draws ships correctly now; terrain remains unported.
-2. The emulator port in `dist/starfighter/` is the working route on hardware.
+1. Port `landscape_loop`, which fills the pre-rotated node grid each frame.
+2. Then `plot_land_section_3`, which walks a section's 16x16 cells and fills the
+   quads - with the two cull tests above and no clipping.
+3. Test against `doc/screenshot-terrain.png` via the harness, which can reach a
+   ground mission.
