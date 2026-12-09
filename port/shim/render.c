@@ -1046,7 +1046,7 @@ void machine_code_land_plot(void)
                                 continue;
                             done = 1;
                             wx = camera_x_position;
-                            wy = camera_y_position - (1000L << 12);
+                            wy = camera_y_position - (3000L << 12);
                             wz = camera_z_position;
                             ship->x_rot = 0;
                             ship->y_rot = 0;
@@ -1380,19 +1380,27 @@ extern long silly_x, silly_y;
 void sf_setup_ship_rotations(ship_stack *ship, long move[9])
 {
     long v[3];
+    long scale;
 
     if (!ship || !move)
         return;
 
-    v[0] = 512; v[1] = 0; v[2] = 0;
+    /* The basis vectors set the model's scale.  The planet path uses 4096;
+     * SF_SHIPSCALE allows the two to be compared without a rebuild. */
+    {
+        const char *sc = getenv("SF_SHIPSCALE");
+        scale = sc ? atol(sc) : 512;
+        if (scale <= 0) scale = 512;
+    }
+    v[0] = scale; v[1] = 0; v[2] = 0;
     sf_rotate_node_by_ship(v, ship);
     move[0] = v[0]; move[1] = v[1]; move[2] = v[2];
 
-    v[0] = 0; v[1] = 512; v[2] = 0;
+    v[0] = 0; v[1] = scale; v[2] = 0;
     sf_rotate_node_by_ship(v, ship);
     move[3] = v[0]; move[4] = v[1]; move[5] = v[2];
 
-    v[0] = silly_y; v[1] = silly_x; v[2] = 512;
+    v[0] = silly_y; v[1] = silly_x; v[2] = scale;
     sf_rotate_node_by_ship(v, ship);
     move[6] = v[0]; move[7] = v[1]; move[8] = v[2];
 }
@@ -1644,7 +1652,13 @@ void plot_graphic_links(unsigned char *links)
             long n, i, halfw, halfh;
             int all_behind = 1;
 
-            if (getenv("SF_AXISZ")) {
+            if (getenv("SF_AXISX")) {
+                /* Treat the model's x as depth, y as vertical, z as horizontal. */
+                inx[0] = rot[i0 * 4 + 2]; iny[0] = rot[i0 * 4 + 0]; inz[0] = rot[i0 * 4 + 1];
+                inx[1] = rot[i1 * 4 + 2]; iny[1] = rot[i1 * 4 + 0]; inz[1] = rot[i1 * 4 + 1];
+                inx[2] = rot[i2 * 4 + 2]; iny[2] = rot[i2 * 4 + 0]; inz[2] = rot[i2 * 4 + 1];
+                inx[3] = rot[i3 * 4 + 2]; iny[3] = rot[i3 * 4 + 0]; inz[3] = rot[i3 * 4 + 1];
+            } else if (getenv("SF_AXISZ")) {
                 /* Treat the model's z as depth and y as vertical. */
                 inx[0] = rot[i0 * 4 + 0]; iny[0] = rot[i0 * 4 + 2]; inz[0] = rot[i0 * 4 + 1];
                 inx[1] = rot[i1 * 4 + 0]; iny[1] = rot[i1 * 4 + 2]; inz[1] = rot[i1 * 4 + 1];
