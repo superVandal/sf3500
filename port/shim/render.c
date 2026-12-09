@@ -1684,6 +1684,8 @@ void rotate_land_node_from_c(long *d)
     d[2] = z;
 }
 
+extern long rotated_coords[3200][3];
+
 long fast_rotation(long *vars, long res)
 {
     long bx = quick_height_table[0][0];
