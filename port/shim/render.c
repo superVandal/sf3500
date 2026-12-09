@@ -1366,6 +1366,112 @@ extern void do_perspective(long *src, long *pex, long *dst, long count);
  *   z (ship), y (ship), x (camera_x - ship_x, wrapped), y (camera), z (camera)
  * The x step wraps by adding 1024 when the subtraction goes negative, which is
  * the assembly's explicit underflow check. */
+/* ------------------------------------------------------------------ */
+/* fast_rotation - build the landscape node grids                       */
+/*                                                                     */
+/* Called once per frame from Rotate_Land.c with the rotated grid steps.*/
+/* Two stages, in this order: the height lookup table must exist before */
+/* the node walk can use it.                                            */
+/*                                                                     */
+/* Argument layout (Plot_Land.s:32):                                    */
+/*   0  land x start  1  land y start                                   */
+/*   2  offset x      3  offset y     4  offset z                       */
+/*   5  hoz x         6  hoz y        7  hoz z                          */
+/*   8  vert x        9  vert y      10  vert z                         */
+/*  11  outer x start 12 outer y start 13..15 outer offset              */
+/*  then the same five-word group for outer levels 2 to 5               */
+/* ------------------------------------------------------------------ */
+
+extern long quick_height_table[256][4];
+/* Nothing in the released sources writes this array: the assembly that
+ * owned it is stubbed out here, so it is defined (zero-filled) to satisfy
+ * the linker.  All zeros means sea level everywhere, so terrain renders
+ * flat until the real height map is wired in - see PORT_STATUS. */
+char landscape_heights[256][256];
+extern long rotated_coords[3200][3];
+
+long fast_rotation(long *vars, long res)
+{
+    long bx = quick_height_table[0][0];
+    long by = quick_height_table[0][1];
+    long bz = quick_height_table[0][2];
+    long *out = &rotated_coords[0][0];
+    long i;
+
+    if (!vars)
+        return 0;
+
+    /* ---- stage 1: the height lookup table ------------------------- */
+    /* Entry 0 is the unit height, filled in by Rotate_Land.c.  Land
+     * heights 17..255 each add one base step; height 17 is the zero
+     * reference.  Entry count is 256. */
+    quick_height_table[17][0] = 0;
+    quick_height_table[17][1] = 0;
+    quick_height_table[17][2] = 0;
+
+    for (i = 18; i < 256; i++) {
+        quick_height_table[i][0] = quick_height_table[i - 1][0] + bx;
+        quick_height_table[i][1] = quick_height_table[i - 1][1] + by;
+        quick_height_table[i][2] = quick_height_table[i - 1][2] + bz;
+    }
+
+    /* Sea, heights 0..16: the assembly starts four height units below
+     * land level and advances at half the step rate, so the shoreline is
+     * a gentle slope rather than a cliff.  Approximated here as a linear
+     * ramp from -4 steps at height 0 to 0 at height 17.  The exact pair
+     * emission in calc_table_loop_sea is worth checking against once
+     * there is terrain on screen to compare with. */
+    for (i = 0; i <= 16; i++) {
+        long up = 4 - ((i * 4) / 16);        /* 4 down to 0 */
+        quick_height_table[i][0] = -(bx * up);
+        quick_height_table[i][1] = -(by * up);
+        quick_height_table[i][2] = -(bz * up);
+    }
+
+    /* ---- stage 2: the node grids ---------------------------------- */
+    /* The high-resolution 33x33 grid occupies nodes 0..1088.  When a
+     * coarser resolution is requested it is skipped by advancing the
+     * output pointer, never by rebuilding, so every level keeps a fixed
+     * base index for the plotters. */
+    if (res == 0) {
+        long lx = vars[0] & 255;
+        long ly = vars[1] & 255;
+        long ox = vars[2], oy = vars[3], oz = vars[4];
+        long hx = vars[5], hy = vars[6], hz = vars[7];
+        long vx = vars[8], vy = vars[9], vz = vars[10];
+        long row, col;
+
+        for (row = 0; row < 33; row++) {
+            for (col = 0; col < 33; col++) {
+                long h = (unsigned char)landscape_heights[(ly << 8) + lx];
+                long *d = quick_height_table[h];
+
+                *out++ = ox - (d[0] >> 6);
+                *out++ = oy - (d[1] >> 6);
+                *out++ = oz - (d[2] >> 6);
+
+                ox += hx;
+                oy += hy;
+                oz += hz;
+                lx = (lx + 1) & 255;
+            }
+            /* back to the start of the row, then down one line */
+            ox -= hx << 5;
+            oy -= hy << 5;
+            oz -= hz << 5;
+            ox += vx;
+            oy += vy;
+            oz += vz;
+            lx = (lx - 33) & 255;
+            ly = (ly + 1) & 255;
+        }
+    } else {
+        out += 33 * 33 * 3;
+    }
+
+    return 0;
+}
+
 void sf_rotate_node_by_ship(long v[3], ship_stack *ship)
 {
     long a;

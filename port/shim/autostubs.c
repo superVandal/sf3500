@@ -61,7 +61,6 @@ unsigned char camera_z_rotation[8192] __attribute__((aligned(8)));   /* data stu
 unsigned char camera_z_velocity[8192] __attribute__((aligned(8)));   /* data stub */
 long check_collision() { return 0; }   /* SDK fn stub */
 unsigned char collision_box_colour_adder[8192] __attribute__((aligned(8)));   /* data stub */
-long fast_rotation() { return 0; }   /* SDK fn stub */
 long find_2d_distance() { return 0; }   /* SDK fn stub */
 long find_ground_height() { return 0; }   /* SDK fn stub */
 long find_rotation() { return 0; }   /* SDK fn stub */

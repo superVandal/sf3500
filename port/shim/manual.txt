@@ -84,3 +84,9 @@ graphic_screen_coords_1
 silly_x
 silly_y
 plot_graphic_links
+fast_rotation
+sf_flush_quads
+sf_last_flush
+quick_height_table
+landscape_heights
+rotated_coords
