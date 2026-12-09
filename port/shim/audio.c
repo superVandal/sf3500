@@ -62,8 +62,6 @@ static void sf_wav_header(FILE *f, long frames)
     fwrite(h, 1, 44, f);
 }
 
-void sf_audio_close(void);
-
 int sf_audio_open(void)
 {
     const char *path = getenv("SF_AUDIO_WAV");
@@ -79,7 +77,6 @@ int sf_audio_open(void)
         /* The port is usually stopped rather than exited cleanly, so the
          * header has to be fixed up on exit or the file reports zero
          * frames despite containing real audio. */
-        atexit(sf_audio_close);
         sf_wav_frames = 0;
     }
 
