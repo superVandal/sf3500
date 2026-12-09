@@ -302,8 +302,20 @@ def main():
         print(f"device libc: {libc.name} defines up to {newest} ({len(vers)} versions)")
         req = sorted(verneed)
         if req and newest:
-            if newest < max(req, key=lambda x: int(x.split(".")[1])):
-                print(f"PROBLEM   : core needs {max(req)} but device libc only has {newest}")
+            # Compare the numeric part.  A plain string comparison is wrong here:
+            # "GLIBC_2.19" sorts before "GLIBC_2.2", so needing 2.2 against a
+            # device that ships 2.19 was reported as a problem the wrong way
+            # round.
+            def minor(v):
+                try:
+                    return int(v.split(".")[1])
+                except (IndexError, ValueError):
+                    return 0
+            need = max(req, key=minor)
+            if minor(newest) < minor(need):
+                print(f"PROBLEM   : core needs {need} but device libc only has {newest}")
+            else:
+                print(f"OK        : newest required {need} <= device {newest}")
 
     return 0
 
