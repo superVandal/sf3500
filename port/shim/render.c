@@ -1070,6 +1070,17 @@ void machine_code_land_plot(void)
      * The demo is a space mission, so the land path is unreachable from the
      * usual test setup.  SF_LAND forces it, which is the only way to exercise
      * the terrain code outside a ground mission. */
+    if (getenv("SF_PITCH")) {
+        /* Rotate_Land.c builds the landscape grid steps from the camera's own
+         * rotations, so pitching the camera down is what brings the ground
+         * into view when the mission camera is looking level.  Units are 1024
+         * to a circle, so 256 is a quarter turn. */
+        extern long camera_x_rotation, camera_y_rotation;
+        camera_x_rotation = atol(getenv("SF_PITCH"));
+        if (getenv("SF_YAW"))
+            camera_y_rotation = atol(getenv("SF_YAW"));
+    }
+
     if (getenv("SF_ALT")) {
         /* Ground missions put the camera a few kilometres up; the space demo
          * leaves it far higher, which is why every terrain node ends up behind

@@ -45,6 +45,35 @@ COMPILE_FIXES = [
 
 # Behavioural adaptations for the portable build.
 PORT_PATCHES = [
+    ("SFlib/Rotate_Land.c",
+     "machine_code_vars [ 5 ] = hoz_x ;",
+     "\t/* PORT: hoz_x..vert_z were left as bare declarations with their \n"
+     "\t * formulas commented out, so they were always zero: the landscape grid \n"
+     "\t * never rotated and never followed the camera. They must be computed \n"
+     "\t * here, every frame, once the camera rotations are known. */\n"
+     "\thoz_x = ( cosine_table [ camera_x_rotation ] * 512 ) >> 12 ;\n"
+     "\thoz_y = ( ( ( sine_table [ camera_x_rotation ] * cosine_table [ camera_y_rotation ] ) >> 12 ) * 512 ) >> 12 ;\n"
+     "\thoz_z = ( ( ( sine_table [ camera_x_rotation ] * sine_table [ camera_y_rotation ] ) >> 12 ) * 512 ) >> 12 ;\n"
+     "\tvert_x = ( cosine_table [ camera_x_rotation + 256 ] * 512 ) >> 12 ;\n"
+     "\tvert_y = ( ( ( sine_table [ camera_x_rotation + 256 ] * cosine_table [ camera_y_rotation ] ) >> 12 ) * 512 ) >> 12 ;\n"
+     "\tvert_z = ( ( ( sine_table [ camera_x_rotation + 256 ] * sine_table [ camera_y_rotation ] ) >> 12 ) * 512 ) >> 12 ;\n"
+     "\n"
+     "\tmachine_code_vars [ 5 ] = hoz_x ; ",
+     "compute the landscape grid steps each frame from the camera rotations"),
+
+
+
+    ("SFlib/Draw_Frame.c",
+     "\t// Prepare the rotations and nodes for the landscape\n\trotate_land () ;\t",
+     "\t/* PORT: the landscape grid is built from the camera's own rotations, so\n"
+     "\t * a space-mission camera looking level puts the ground far below the\n"
+     "\t * viewport and nothing renders. SF_PITCH overrides the pitch here, after\n"
+     "\t * the camera code has set it and before rotate_land() consumes it, so a\n"
+     "\t * ground-like view can be forced for testing. */\n"
+     "\tif ( getenv ( \"SF_PITCH\" ) ) camera_x_rotation = atol ( getenv ( \"SF_PITCH\" ) ) ;\n"
+     "\t// Prepare the rotations and nodes for the landscape\n\trotate_land () ;\t",
+     "let SF_PITCH force the camera pitch before the landscape grid is built"),
+
     ("Star3000.c",
      "\t\t\tmenuswitch_update (keypad);",
      "\t\t\t/* PORT: headless testing aid - SF_STARTDEMO forces the attract\n"
