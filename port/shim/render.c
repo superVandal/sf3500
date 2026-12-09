@@ -977,6 +977,7 @@ static long sf_land_sx[3200];
 static long sf_land_sy[3200];
 static long sf_land_depth[3200];
 static long sf_land_cells;
+static long sf_land_cells_seen;
 
 static void sf_project_land(void)
 {
@@ -1016,10 +1017,16 @@ static void sf_land_section(long base, long halfw, long halfh, Bitmap *bm)
             if (n3 >= 3200)
                 continue;
 
-            /* cull: every corner must be in front of the camera */
-            if (sf_land_depth[n0] < 8192 || sf_land_depth[n1] < 8192 ||
-                sf_land_depth[n2] < 8192 || sf_land_depth[n3] < 8192)
-                continue;
+            sf_land_cells_seen++;
+
+            /* cull: every corner must be in front of the camera.
+             * SF_NOCULL skips it, so a frame with no terrain can be told apart
+             * from a frame where terrain is drawn in the wrong place. */
+            if (!getenv("SF_NOCULL")) {
+                if (sf_land_depth[n0] < 8192 || sf_land_depth[n1] < 8192 ||
+                    sf_land_depth[n2] < 8192 || sf_land_depth[n3] < 8192)
+                    continue;
+            }
 
             xs[0] = sf_land_sx[n0] + halfw; ys[0] = sf_land_sy[n0] + halfh;
             xs[1] = sf_land_sx[n1] + halfw; ys[1] = sf_land_sy[n1] + halfh;
@@ -1035,6 +1042,15 @@ static void sf_land_section(long base, long halfw, long halfh, Bitmap *bm)
             s2 = s1 << 11;
             s3 = (s1 << 1) << 5;
 
+            if (getenv("SF_TRACE")) {
+                static int showncell;
+                if (showncell < 3) {
+                    showncell++;
+                    printf("LANDCELL quad=(%ld,%ld)-(%ld,%ld) colour=%04x\n",
+                           xs[0], ys[0], xs[2], ys[2], (unsigned)(s2 | s3 | s1));
+                    fflush(NULL);
+                }
+            }
             sf_fill_poly(bm, xs, ys, 4, (unsigned short)(s2 | s3 | s1));
             sf_quads_drawn++;
             sf_land_cells++;
@@ -1116,6 +1132,13 @@ void machine_code_land_plot(void)
         }
     }
 
+    sf_ship_cels = 0;
+    sf_ships_drawn = 0;
+    sf_quads_drawn = 0;
+    {
+        static int done;
+        done = 0;
+    }
     /* Terrain, when this is a ground mission.  The nodes have already been
      * built by rotate_land() from Draw_Frame.c, so all that is left is to
      * project them and walk the sections. */
@@ -1130,20 +1153,24 @@ void machine_code_land_plot(void)
                 sf_project_land();
                 {
                     static const long bases[4] = { 0, 16, 16 * 33, 16 * 33 + 16 };
+                    sf_land_cells = 0;
+                    sf_land_cells_seen = 0;
                     for (sec = 0; sec < 4; sec++)
                         sf_land_section(bases[sec], halfw, halfh, lbm);
+                    if (getenv("SF_TRACE")) {
+                        static int shownland;
+                        if (shownland < 3) {
+                            shownland++;
+                            printf("LANDCELLS seen=%ld drawn=%ld\n",
+                                   sf_land_cells_seen, sf_land_cells);
+                            fflush(NULL);
+                        }
+                    }
                 }
             }
         }
     }
 
-    sf_ship_cels = 0;
-    sf_ships_drawn = 0;
-    sf_quads_drawn = 0;
-    {
-        static int done;
-        done = 0;
-    }
     if (!cq || !cq->plotlist)
         return;
 
