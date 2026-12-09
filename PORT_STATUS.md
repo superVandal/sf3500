@@ -2115,8 +2115,29 @@ camera and the visible cross-section is small. Two more things compound it:
 So the remaining gap to `doc/screenshot-gameplay.png` is orientation, shading and
 where the camera sits - not geometry.
 
+## Round 118: what terrain would actually take
+
+Measured the land renderer rather than starting it:
+
+- `Plot_Land.s` is 63 KB of assembly with **137 top-level routines**:
+  `fast_rotation`, `calc_table_loop_land` / `_sea`, `landscape_loop`,
+  `plot_land_section`, `plot_land_section_2`, `plot_land_section_3`,
+  `plot_land_section_flat`, and the height-fixing helpers each one uses.
+- The sky is separate again: `arm_plotsky` in `SF_ARMSky.s`.
+
+This is a whole subsystem - height-map projection with near/far plane fixes,
+separate land and sea tables, and four section variants - not a missing call the
+way the ship groups were. The ship gap turned out to be one loop over
+`graphic[0..2]`; terrain has no equivalent shortcut.
+
+So terrain is honestly a multi-month porting job, and it is the main thing
+standing between the native renderer and the reference frames in `doc/`.
+
+Also worth recording: the emulator port already draws terrain correctly
+(doc/screenshot-terrain.png), because it runs the game's own code. Anyone
+wanting to see missions over land on the handheld has that path today.
+
 ## Immediate next steps
 
-1. Per-face shading, so the hull reads as a solid object rather than a flat
-   silhouette.
-2. Compare a controlled camera angle against the reference frame.
+1. The native renderer draws ships correctly now; terrain remains unported.
+2. The emulator port in `dist/starfighter/` is the working route on hardware.
