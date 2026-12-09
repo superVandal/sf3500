@@ -141,6 +141,15 @@ PORT_PATCHES = [
      "\tif (load_fileat(&mission, \"%s%c/Miss_%d\",MIS_ROOT,decode_level(load_level),load_mission) == NULL)\n\t\treturn (0);",
      "\tif (load_fileat(&mission, \"%s%c/Miss_%d\",MIS_ROOT,decode_level(load_level),load_mission) == NULL)\n\t\treturn (0);\n\n\t/* PORT: the 3DO stores mission data big-endian; convert in place. */\n\tsf_swap_mission(&mission);",
      "byte-order conversion after loading a mission"),
+    ("SFlib/SF_War.c",
+     "\tplayer_special_data.ship_address = players_ship;",
+     "\tif ( getenv ( \"SF_TRACE\" ) && players_ship ) {\n"
+     "\t    printf ( \"SHIP_CREATED x_rot=%ld y_rot=%ld z_rot=%ld\\n\",\n"
+     "\t             (long) players_ship->x_rot, (long) players_ship->y_rot,\n"
+     "\t             (long) players_ship->z_rot ) ;\n"
+     "\t    fflush ( NULL ) ; }\n"
+     "\tplayer_special_data.ship_address = players_ship;",
+     "trace the player ship's rotation immediately after creation"),
     ("SFlib/SF_Access.c",
      "\tsf_swap_mission(&mission);",
      "\tsf_swap_mission(&mission);\n"
