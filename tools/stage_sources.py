@@ -22,6 +22,7 @@ import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+STAMP_NAME = '.staged-ok'
 BASE = ROOT / "sf" / "SF3000"
 UPD1 = ROOT / "sf" / "StarUpdates" / "NEWLIBS"
 UPD2 = ROOT / "sf" / "StarUpdates2" / "NEWLIBS"
@@ -140,6 +141,16 @@ PORT_PATCHES = [
      "\tif (load_fileat(&mission, \"%s%c/Miss_%d\",MIS_ROOT,decode_level(load_level),load_mission) == NULL)\n\t\treturn (0);",
      "\tif (load_fileat(&mission, \"%s%c/Miss_%d\",MIS_ROOT,decode_level(load_level),load_mission) == NULL)\n\t\treturn (0);\n\n\t/* PORT: the 3DO stores mission data big-endian; convert in place. */\n\tsf_swap_mission(&mission);",
      "byte-order conversion after loading a mission"),
+    ("SFlib/SF_Access.c",
+     "\tsf_swap_mission(&mission);",
+     "\tsf_swap_mission(&mission);\n"
+     "\tif ( getenv ( \"SF_TRACE\" ) ) {\n"
+     "\t    printf ( \"MISSION %c/Miss_%ld x_startrotation=%ld x_startpos=%ld z_startpos=%ld space=%d\\n\",\n"
+     "\t             decode_level(load_level), load_mission,\n"
+     "\t             (long) mission.x_startrotation, (long) mission.x_startpos,\n"
+     "\t             (long) mission.z_startpos ) ;\n"
+     "\t    fflush ( NULL ) ; }",
+     "trace the mission start rotation and position after the byte swap"),
     ("SFlib/SF_Video.c",
      "long\tstatus;\nchar\tfilename [128];",
      "long\tstatus;\nchar\tfilename [128];\n"
@@ -182,6 +193,11 @@ def apply_rules(rules, label):
 
 
 def stage():
+    # Any failure between here and the end leaves a partially patched tree.  The
+    # stamp marks a complete one, and the builds refuse to use a tree without it:
+    # a half-patched tree silently missing, say, the mission byte-swap will
+    # otherwise build and run and produce nonsense that looks like a game bug.
+    (WORK / STAMP_NAME).unlink(missing_ok=True)
     if WORK.exists():
         shutil.rmtree(WORK)
     shutil.copytree(BASE / "SFlib", WORK / "SFlib")
@@ -215,7 +231,17 @@ def stage():
 
     apply_rules(COMPILE_FIXES, "compile fixes")
     apply_rules(PORT_PATCHES, "port patches")
+    (WORK / STAMP_NAME).write_text("complete\n", encoding="utf-8")
     return WORK
+
+
+def check_staged():
+    """Refuse to build a tree that staging did not finish."""
+    if not (WORK / STAMP_NAME).exists():
+        raise SystemExit(
+            "build3do/src is not a complete staging tree (no stamp).  Re-run "
+            "tools/stage_sources.py - a previous staging run failed part-way "
+            "and left patches unapplied.")
 
 
 if __name__ == "__main__":

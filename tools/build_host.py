@@ -77,6 +77,8 @@ def main():
 
     if not a.no_stage:
         stage_sources.stage()
+    else:
+        stage_sources.check_staged()
 
     OBJ.mkdir(parents=True, exist_ok=True)
     objs, fails = [], []
