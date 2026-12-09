@@ -1383,11 +1383,11 @@ extern void do_perspective(long *src, long *pex, long *dst, long count);
 /* ------------------------------------------------------------------ */
 
 extern long quick_height_table[256][4];
-/* Nothing in the released sources writes this array: the assembly that
- * owned it is stubbed out here, so it is defined (zero-filled) to satisfy
- * the linker.  All zeros means sea level everywhere, so terrain renders
- * flat until the real height map is wired in - see PORT_STATUS. */
-char landscape_heights[256][256];
+/* The terrain heights live in height_map, which the mission loader fills and
+ * Explosion.c even writes craters into.  The assembly referenced the same data
+ * under the name landscape_heights; reading height_map directly means terrain
+ * follows the real map instead of a zero-filled placeholder. */
+extern char height_map[256][256];
 extern long rotated_coords[3200][3];
 
 long fast_rotation(long *vars, long res)
@@ -1400,6 +1400,22 @@ long fast_rotation(long *vars, long res)
 
     if (!vars)
         return 0;
+
+    if (getenv("SF_TRACE")) {
+        static int shownh;
+        if (shownh < 2) {
+            int yy, xx, mn = 255, mx = 0;
+            shownh++;
+            for (yy = 0; yy < 256; yy++)
+                for (xx = 0; xx < 256; xx++) {
+                    int h = (unsigned char)height_map[yy][xx];
+                    if (h < mn) mn = h;
+                    if (h > mx) mx = h;
+                }
+            printf("HEIGHTMAP min=%d max=%d res=%ld\n", mn, mx, (long)res);
+            fflush(NULL);
+        }
+    }
 
     /* ---- stage 1: the height lookup table ------------------------- */
     /* Entry 0 is the unit height, filled in by Rotate_Land.c.  Land
@@ -1443,7 +1459,7 @@ long fast_rotation(long *vars, long res)
 
         for (row = 0; row < 33; row++) {
             for (col = 0; col < 33; col++) {
-                long h = (unsigned char)landscape_heights[(ly << 8) + lx];
+                long h = (unsigned char)height_map[ly][lx];
                 long *d = quick_height_table[h];
 
                 *out++ = ox - (d[0] >> 6);
