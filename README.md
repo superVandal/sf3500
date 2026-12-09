@@ -9,6 +9,34 @@ permission from Andrew Hutchings, who wrote the 3DO version. That source is
 
 ---
 
+## What actually runs today
+
+There are two routes in this repository, and they are at very different stages.
+
+**1. The emulator port - works, and is what to install.**
+
+`dist/starfighter/` is a complete TreeFrogUI port: a cross-built 3DO emulator
+core (`opera_libretro.so`) plus a launcher. Copy the folder to
+`roms/ports/starfighter/` on the card, put your own Star Fighter 3000 disc image
+beside it, and it appears under Games -> Ports.
+
+Confirmed on the handheld: the game boots, plays its intro, reaches the menu,
+and responds to the controls. It runs at about **12.7 fps** because the emulator
+interprets the 3DO's ARM CPU in software on a single ~1.2 GHz MIPS core. That is
+the hardware ceiling, not a setting.
+
+**2. The native port - a work in progress.**
+
+`port/shim/` maps the 3DO's operating system calls onto POSIX, so the game's own
+code can run natively on the handheld at full speed. The simulation, the cel
+renderer, planets, starfield and sprites all work, and it builds for both the
+desktop and the SF3500. It does **not** yet draw ships correctly - they collapse
+into small slivers - which is why the emulator port above is the one to use.
+
+The rest of this file describes both.
+
+---
+
 ## What is this, in plain language?
 
 The game was written for a 1995 console called the 3DO. That machine has a very
