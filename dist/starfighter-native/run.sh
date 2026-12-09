@@ -50,7 +50,12 @@ SF_STARTDEMO=1
 # draws landscape. Mission 2 of level 4 is a ground mission, so the game's own
 # camera and landscape path run properly, with no forcing.
 SF_DEMOMISSION=4,2
-export SF_STARTDEMO SF_DEMOMISSION
+# Tilt the view down so the ground fills the lower frame. The game sets the
+# camera pitch from the viewed ship, and that does not come through this
+# port yet, so the landscape sits squashed into one corner without it.
+# This is compensation for a defect, not a preference.
+SF_PITCH=128
+export SF_STARTDEMO SF_DEMOMISSION SF_PITCH
 
 cd "$PORT_DIR" || exit 1
 exec "$BIN"
