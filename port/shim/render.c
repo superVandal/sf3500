@@ -1046,7 +1046,7 @@ void machine_code_land_plot(void)
                                 continue;
                             done = 1;
                             wx = camera_x_position;
-                            wy = camera_y_position - (6000L << 12);
+                            wy = camera_y_position - (3000L << 12);
                             wz = camera_z_position;
                             ship->x_rot = 0;
                             ship->y_rot = 0;
@@ -1092,9 +1092,22 @@ void machine_code_land_plot(void)
                         sf_setup_ship_rotations(ship, move);
                         rotate_graphic(move, centre);
 
+                        /* A graphic holds up to three link groups; the offsets
+                         * are at graphic[0], [4] and [8], and zero means that
+                         * group has no polygons.  Group 0 is the fuselage -
+                         * the wings are in the other groups, which is why ships
+                         * drew as a narrow body with nothing else.  In
+                         * Plot_Graphic.s this is plot_poly_group_0/1/2. */
+                        {
+                            int gidx;
+                            for (gidx = 0; gidx < 3; gidx++) {
+                                long goff = ((long *)g)[gidx];
+                                if (goff != 0)
+                                    plot_graphic_links((unsigned char *)(g + goff));
+                            }
+                        }
                         off = *(long *)g;
                         if (off != 0) {
-                            plot_graphic_links((unsigned char *)(g + off));
                             if (getenv("SF_TRACE")) {
                                 static int shownx;
                                 if (shownx < 3) {
@@ -1593,6 +1606,31 @@ void plot_graphic_links(unsigned char *links)
     sf_iter = 0;
     sf_filled = 0;
     sf_bx0 = 99999; sf_bx1 = -99999; sf_by0 = 99999; sf_by1 = -99999;
+    {
+        /* Which nodes do the faces actually reference? */
+        static int shownidx;
+        if (getenv("SF_TRACE") && shownidx < 1) {
+            long r2;
+            unsigned char *q2 = links + 4;
+            int used[64];
+            long j;
+            shownidx++;
+            for (j = 0; j < 64; j++) used[j] = 0;
+            for (j = 0; j < count; j++, q2 += 20) {
+                long a0 = *(long *)(q2 + 0), a1 = *(long *)(q2 + 4);
+                long a2 = *(long *)(q2 + 8), a3 = *(long *)(q2 + 12);
+                if (a0 >= 0 && a0 < 64) used[a0] = 1;
+                if (a1 >= 0 && a1 < 64) used[a1] = 1;
+                if (a2 >= 0 && a2 < 64) used[a2] = 1;
+                if (a3 >= 0 && a3 < 64) used[a3] = 1;
+            }
+            printf("IDXUSED");
+            for (j = 0; j < 40; j++) if (used[j]) printf(" %ld", j);
+            printf("\n");
+            (void)r2;
+            fflush(NULL);
+        }
+    }
     sf_rej_behind = sf_rej_clip = sf_rej_back = sf_rej_flag = 0;
     p = links + 4;
 
@@ -1968,6 +2006,12 @@ void rotate_graphic(long *move, long *centre)
                 }
                 printf("EXTENT nodes=%ld  x[%ld..%ld] y[%ld..%ld] z[%ld..%ld]\n",
                        (long)(radar + 1), mnx, mxx, mny, mxy, mnz, mxz);
+                /* Where the width actually lives: list each node's offset. */
+                for (k = 0; k <= radar; k++)
+                    printf("  n%ld x=%ld y=%ld z=%ld\n", k,
+                           (long)(out[k * 4 + 0] - centre[0]),
+                           (long)(out[k * 4 + 1] - centre[1]),
+                           (long)(out[k * 4 + 2] - centre[2]));
             }
             fflush(NULL);
         }
