@@ -1252,9 +1252,7 @@ void machine_code_land_plot(void)
                          * beyond the mid grid. */
                         {
                             long before3 = sf_land_cells;
-                            sf_land_section(1378, halfw, halfh, lbm, 0, 0, 9);
-                        sf_land_section(1459, halfw, halfh, lbm, 0, 0, 5);
-                        sf_land_section(1484, halfw, halfh, lbm, 0, 0, 3);
+                            sf_land_section(1378, halfw, halfh, lbm, 0, 0, 17);
                             if (getenv("SF_TRACE")) {
                                 static int shc3;
                                 if (shc3 < 3) {
@@ -1904,8 +1902,8 @@ long fast_rotation(long *vars, long res)
         long vxp = vars[8], vyp = vars[9], vzp = vars[10];
         long row, col;
 
-        for (row = 0; row < 9; row++) {
-            for (col = 0; col < 9; col++) {
+        for (row = 0; row < 17; row++) {
+            for (col = 0; col < 17; col++) {
                 long h = (unsigned char)height_map[cy][cx];
                 long *d = quick_height_table[h];
 
@@ -1914,19 +1912,19 @@ long fast_rotation(long *vars, long res)
                 *out++ = oz - (d[2] >> 6);
                 if (nidx < 3200) sf_land_hgt[nidx++] = (unsigned char)h;
 
-                ox += hx << 3;
-                oy += hy << 3;
-                oz += hz << 3;
-                cx = (cx + 8) & 255;
+                ox += hx << 2;
+                oy += hy << 2;
+                oz += hz << 2;
+                cx = (cx + 4) & 255;
             }
-            ox -= (hx << 3) << 3;
-            oy -= (hy << 3) << 3;
-            oz -= (hz << 3) << 3;
-            ox += vxp << 3;
-            oy += vyp << 3;
-            oz += vzp << 3;
-            cx = (cx - 72) & 255;
-            cy = (cy + 8) & 255;
+            ox -= (hx << 2) << 2;
+            oy -= (hy << 2) << 2;
+            oz -= (hz << 2) << 2;
+            ox += vxp << 2;
+            oy += vyp << 2;
+            oz += vzp << 2;
+            cx = (cx - 68) & 255;
+            cy = (cy + 4) & 255;
         }
     }
 
