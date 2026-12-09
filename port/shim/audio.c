@@ -62,6 +62,8 @@ static void sf_wav_header(FILE *f, long frames)
     fwrite(h, 1, 44, f);
 }
 
+void sf_audio_close(void);
+
 int sf_audio_open(void)
 {
     const char *path = getenv("SF_AUDIO_WAV");
@@ -74,6 +76,10 @@ int sf_audio_open(void)
         if (!sf_wav)
             return 0;
         sf_wav_header(sf_wav, 0);   /* patched on close */
+        /* The port is usually stopped rather than exited cleanly, so the
+         * header has to be fixed up on exit or the file reports zero
+         * frames despite containing real audio. */
+        atexit(sf_audio_close);
         sf_wav_frames = 0;
     }
 
@@ -114,6 +120,16 @@ void sf_audio_mix(short *out, long frames)
     if (sf_wav) {
         fwrite(out, sizeof(short), (size_t)frames, sf_wav);
         sf_wav_frames += frames;
+
+        /* Rewrite the header every mix rather than only on close.  The port is
+         * normally stopped with a kill, so a close-time fix-up never happens
+         * and the file would claim zero frames while holding real audio. */
+        {
+            long here = ftell(sf_wav);
+            fseek(sf_wav, 0, 0);
+            sf_wav_header(sf_wav, sf_wav_frames);
+            fseek(sf_wav, here, 0);
+        }
     }
 }
 

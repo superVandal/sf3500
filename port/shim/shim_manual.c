@@ -659,6 +659,16 @@ extern long sf_last_flush;    /* polygons painted by the most recent flush */
 
 Err DisplayScreen(Item screenItem0, Item screenItem1)
 {
+
+    /* Pump the mixer once per presented frame.  A 3DO frame is 1/60 s, which
+     * is 367 samples at the mixer's 22,050 Hz.  This is what turns voices
+     * started by the game's sound code into output; without it the sample
+     * data loads but nothing is ever rendered. */
+    if (getenv("SF_AUDIO_WAV")) {
+        extern void sf_audio_mix(short *out, long frames);
+        short abuf[367];
+        sf_audio_mix(abuf, 367);
+    }
     sf_flush_quads();   /* polygons are painted after the frame clear */
     static int dumped;
     static int calls;

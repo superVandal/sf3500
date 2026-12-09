@@ -24,7 +24,8 @@ extern s32 AllocSignal(u32 sigMask)
 }
 Item AttachSample(Item Instrument, Item Sample, char *FIFOName)
 {
-    return 0;
+    extern Item sf_folio_attach(Item, Item, char *);
+    return sf_folio_attach(Instrument, Sample, FIFOName);
 }
 Err BendInstrumentPitch(Item Instrument, frac16 BendFrac)
 {
@@ -220,11 +221,13 @@ Err KillEventUtility(void)
 }
 Item LoadInstrument(char *Name, Item AudioDevice, u8 Priority)
 {
-    return 0;
+    extern Item sf_folio_load_instrument(char *, Item, u8);
+    return sf_folio_load_instrument(Name, AudioDevice, Priority);
 }
 Item LoadSample(char *Name)
 {
-    return 0;
+    extern Item sf_folio_load_sample(char *);
+    return sf_folio_load_sample(Name);
 }
 s32 NewCPakSubscriber(CPakContextPtr *pCtx, s32 numChannels, s32 priority)
 {
@@ -291,19 +294,23 @@ Err SetScreenColor(Item screenItem, u32 colorEntry)
 }
 Err StartInstrument(Item Instrument, TagArg *TagList)
 {
-    return 0;
+    extern Err sf_folio_start(Item, TagArg *);
+    return sf_folio_start(Instrument, TagList);
 }
 Err StopInstrument(Item Instrument, TagArg *TagList)
 {
-    return 0;
+    extern Err sf_folio_stop(Item, TagArg *);
+    return sf_folio_stop(Instrument, TagList);
 }
 Err UnloadInstrument(Item Instrument)
 {
-    return 0;
+    extern Err sf_folio_unload_instrument(Item);
+    return sf_folio_unload_instrument(Instrument);
 }
 Err UnloadSample(Item SampleItem)
 {
-    return 0;
+    extern Err sf_folio_unload_sample(Item);
+    return sf_folio_unload_sample(SampleItem);
 }
 Err WaitIO(Item ior)
 {

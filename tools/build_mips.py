@@ -55,6 +55,7 @@ def env():
 def sources():
     extra = [SHIM / "shim.c", SHIM / "shim_manual.c", SHIM / "shim_kernel.c",
              SHIM / "be_swap.c", SHIM / "asm_armlink.c", SHIM / "render.c", SHIM / "audio.c",
+SHIM / "audio_folio.c",
              SHIM / "autostubs.c"]
     return sorted(SRC.rglob("*.c")) + [p for p in extra if p.exists()]
 
