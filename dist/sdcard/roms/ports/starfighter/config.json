@@ -9,7 +9,8 @@
   },
   "required_file_sets": [
     ["Star Fighter 3000.iso"],
-    ["Star Fighter 3000.cue", "Star Fighter 3000.bin"]
+    ["Star Fighter 3000.cue", "Star Fighter 3000.bin"],
+    ["star_fast.iso"]
   ],
   "setup_guide": "docs/setup/starfighter.md",
   "setup_guide_url": "https://github.com/tzubertowski/TreeFrogUI_PortsCollection/blob/main/docs/setup/starfighter.md"
