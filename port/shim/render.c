@@ -955,6 +955,91 @@ static long sf_ship_sprite(long ship_type)
     return ship_type;
 }
 
+/* ------------------------------------------------------------------ */
+/* Landscape drawing                                                    */
+/*                                                                     */
+/* The land nodes live in rotated_coords[3200][3] - three longs per     */
+/* node - so do_perspective's four-long stride is wrong for them and    */
+/* they get a projector of their own here.                              */
+/*                                                                     */
+/* plot_land_section_3 works entirely in screen space once that is      */
+/* done: a section is a 17x17 block of nodes (16x16 cells) with a row   */
+/* stride of 17 nodes.                                                  */
+/* ------------------------------------------------------------------ */
+
+extern long rotated_coords[3200][3];
+
+/* defined further down */
+static void sf_fill_poly(Bitmap *bm, long *xs, long *ys, long count,
+                         unsigned short colour);
+
+static long sf_land_sx[3200];
+static long sf_land_sy[3200];
+static long sf_land_depth[3200];
+
+static void sf_project_land(void)
+{
+    long i;
+
+    for (i = 0; i < 3200; i++) {
+        long x = rotated_coords[i][0];
+        long y = rotated_coords[i][1];
+        long z = rotated_coords[i][2];
+        long d = (y < 0) ? -y : y;
+        long p;
+
+        if (d > 16383L * 16)
+            d = 16383L * 16;
+        p = perspective_table[(d & ~63L) >> 4];
+
+        sf_land_sx[i] = (long)(((long long)x * p) >> 16);
+        sf_land_sy[i] = (long)(((long long)z * p) >> 16);
+        sf_land_depth[i] = y;
+    }
+}
+
+/* Draw one section: 16x16 cells starting at node base. */
+static void sf_land_section(long base, long halfw, long halfh, Bitmap *bm)
+{
+    long row, col;
+
+    for (row = 0; row < 16; row++) {
+        for (col = 0; col < 16; col++) {
+            long n0 = base + row * 17 + col;
+            long n1 = n0 + 1;
+            long n2 = n0 + 17;
+            long n3 = n2 + 1;
+            long xs[4], ys[4];
+            long s0, s1, s2, s3;
+
+            if (n3 >= 3200)
+                continue;
+
+            /* cull: every corner must be in front of the camera */
+            if (sf_land_depth[n0] < 8192 || sf_land_depth[n1] < 8192 ||
+                sf_land_depth[n2] < 8192 || sf_land_depth[n3] < 8192)
+                continue;
+
+            xs[0] = sf_land_sx[n0] + halfw; ys[0] = sf_land_sy[n0] + halfh;
+            xs[1] = sf_land_sx[n1] + halfw; ys[1] = sf_land_sy[n1] + halfh;
+            xs[2] = sf_land_sx[n3] + halfw; ys[2] = sf_land_sy[n3] + halfh;
+            xs[3] = sf_land_sx[n2] + halfw; ys[3] = sf_land_sy[n2] + halfh;
+
+            /* face normal in screen space, for a little shading */
+            s0 = (xs[1] - xs[0]) * (ys[2] - ys[1]) -
+                 (ys[1] - ys[0]) * (xs[2] - xs[1]);
+            s1 = 10 + (s0 != 0 ? 6 : 0);
+            if (s1 < 6) s1 = 6;
+            if (s1 > 31) s1 = 31;
+            s2 = s1 << 11;
+            s3 = (s1 << 1) << 5;
+
+            sf_fill_poly(bm, xs, ys, 4, (unsigned short)(s2 | s3 | s1));
+            sf_quads_drawn++;
+        }
+    }
+}
+
 void machine_code_land_plot(void)
 {
     extern char cel_quad[];
@@ -974,6 +1059,21 @@ void machine_code_land_plot(void)
         long k, mnx = 0, mxx = 0, mny = 0, mxy = 0;
 
         rotate_land();
+        sf_project_land();
+
+        {
+            Bitmap *lbm = sf_current_bitmap();
+            if (lbm && lbm->bm_Buffer) {
+                long halfw = (long)lbm->bm_Width / 2;
+                long halfh = (long)lbm->bm_Height / 2;
+                long sec;
+
+                /* The 33x33 grid holds four 17x17 sections across and down,
+                 * each starting 17 nodes after the last. */
+                for (sec = 0; sec < 4; sec++)
+                    sf_land_section(sec * 17, halfw, halfh, lbm);
+            }
+        }
 
         if (getenv("SF_TRACE") && shown < 3) {
             shown++;
