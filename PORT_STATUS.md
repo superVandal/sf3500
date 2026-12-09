@@ -1976,9 +1976,34 @@ The next question is therefore upstream of clipping: why a ship node's x is
 same "coordinate scale" question that has been open since round 58, and it is
 the thing that makes clipping produce nonsense rather than hulls.
 
+## Round 90: the scale is fine - clipping in 3D was the wrong layer
+
+Worked the numbers by hand instead of changing code.
+
+A node at x = -180116 and depth 49000 projects with
+`pex[(49000 & ~63) >> 4]` = `pex[3062]` = 393216 / 6124 = 64, giving
+`-180116 * 64 >> 16` = **-176**. The trace from round 85 reported exactly
+`-174`. So **the projection and the scale are correct**; the ship simply sits
+just off the left edge of a 320-wide screen.
+
+The mistake was clipping at depth = 1280 in 3D. A vertex *at* the near plane
+projects with `pex[76]` = 2587, i.e. eleven times the normal perspective
+factor, so `x * 2587 >> 16` for the same x becomes about **7100**. Clipping in
+3D and then projecting the clipped vertex sends it to infinity - which is
+exactly the grey wash that made me revert round 89.
+
+The correct order is the other way round:
+
+1. project every vertex, clamping depth to at least the near plane so nothing
+   divides by ~zero,
+2. clip the resulting **2D** polygon against the screen rectangle
+   (+/-160 by +/-120),
+3. fill it.
+
+That is standard viewport clipping, and it sidesteps the infinity entirely.
+
 ## Immediate next steps
 
-1. Establish the correct scale for the ship centre: compare a node's rotated
-   position against what the perspective table expects.
-2. Re-introduce clipping once the scale is right.
+1. Reimplement as: clamp depth when projecting, then 2D clip to the viewport.
+2. Then ships should appear as hulls at the correct place.
 3. **User: test `dist/starfighter/` on the device.**
