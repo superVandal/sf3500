@@ -11,7 +11,7 @@ permission from Andrew Hutchings, who wrote the 3DO version. That source is
 
 ## What actually runs today
 
-There are two routes in this repository, and they are at very different stages.
+There are two routes in this repository, at very different stages.
 
 **1. The emulator port - works, and is what to install.**
 
@@ -21,19 +21,56 @@ core (`opera_libretro.so`) plus a launcher. Copy the folder to
 beside it, and it appears under Games -> Ports.
 
 Confirmed on the handheld: the game boots, plays its intro, reaches the menu,
-and responds to the controls. It runs at about **12.7 fps** because the emulator
-interprets the 3DO's ARM CPU in software on a single ~1.2 GHz MIPS core. That is
-the hardware ceiling, not a setting.
+and responds to the controls. It runs at about **12.7 fps**, because the
+emulator interprets the 3DO's ARM CPU in software on a single ~1.2 GHz MIPS
+core. That is the hardware ceiling, not a setting - the device has no CPU
+frequency scaling to adjust and one core to use.
 
 **2. The native port - a work in progress.**
 
 `port/shim/` maps the 3DO's operating system calls onto POSIX, so the game's own
-code can run natively on the handheld at full speed. The simulation, the cel
-renderer, planets, starfield and sprites all work, and it builds for both the
-desktop and the SF3500. It does **not** yet draw ships correctly - they collapse
-into small slivers - which is why the emulator port above is the one to use.
+code runs natively at full speed instead of emulating an ARM. Current state:
 
-The rest of this file describes both.
+| area | state |
+|---|---|
+| game simulation | works, ~5,400 fps unpaced |
+| sprite (cel) renderer | works - planets, starfield, 48 game sprites |
+| ships | works - fuselage and wings, per-face shading |
+| terrain | **not implemented** - `Plot_Land.s` is 137 routines |
+| audio | 18 folio calls still stubs |
+
+The terrain gap is why the emulator port above is the one to use: it runs the
+game's own land renderer and shows missions over ground correctly.
+
+## Checking it still builds
+
+```powershell
+python tools/verify_all.py
+```
+
+Clears the object trees, builds both targets from clean, checks the MIPS ELF
+against the device sysroot and confirms the packaged core matches the build. It
+prints `ALL CHECKS PASSED` or names what failed. Worth running before reporting
+a bug, so a stale build cannot waste your time.
+
+## Reference frames
+
+`doc/` holds frames captured from the real game through the emulator harness
+(`tools/harness/host_main.c`), which runs a disc for N frames and dumps the
+last one - seconds, no hardware needed:
+
+| file | what it shows |
+|---|---|
+| `screenshot-title.png` | the "starfighter" logo screen |
+| `screenshot-menu.png` | main menu, with a ship behind it |
+| `screenshot-gameplay.png` | ship in flight, HUD, planet |
+| `screenshot-terrain.png` | ship over grass, roads, buildings |
+| `screenshot-native-ship.png` | the native renderer's ship |
+| `screenshot-native-scene.png` | the native renderer's in-game scene |
+
+These are the comparison targets for renderer work. Judging a renderer by
+whether numbers look plausible is how several rounds were wasted; a picture
+either matches or it does not.
 
 ---
 
