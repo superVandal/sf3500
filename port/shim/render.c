@@ -1018,6 +1018,19 @@ void machine_code_land_plot(void)
                         g = NULL;
 
                     if (g) {
+                        if (getenv("SF_TRACE")) {
+                            static int sz;
+                            if (sz < 3) {
+                                sz++;
+                                printf("SIZE type=%ld x=%ld y=%ld z=%ld clip=%ld\n",
+                                       (long)type,
+                                       (long)((long *)ships_adr)[type * 16 + 6],
+                                       (long)((long *)ships_adr)[type * 16 + 7],
+                                       (long)((long *)ships_adr)[type * 16 + 8],
+                                       (long)((long *)ships_adr)[type * 16 + 0]);
+                                fflush(NULL);
+                            }
+                        }
                         if (getenv("SF_ONESHIP")) {
                             /* Put this ship straight ahead, unrotated, so its
                              * silhouette can be judged on its own. */
