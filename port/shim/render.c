@@ -1601,6 +1601,19 @@ void plot_graphic_links(unsigned char *links)
             halfw = (long)bm->bm_Width / 2;
             halfh = (long)bm->bm_Height / 2;
 
+            if (getenv("SF_TRACE")) {
+                static int shown3;
+                if (shown3 < 2) {
+                    shown3++;
+                    printf("PRECLIP %ld,%ld %ld,%ld %ld,%ld %ld,%ld half=%ld,%ld\n",
+                           (long)xs2[0], (long)ys2[0],
+                           (long)xs2[1], (long)ys2[1],
+                           (long)xs2[2], (long)ys2[2],
+                           (long)xs2[3], (long)ys2[3],
+                           (long)halfw, (long)halfh);
+                    fflush(NULL);
+                }
+            }
             n = sf_clip_one(xs2, ys2, n, tx, ty, 0, -halfw, 1);
             if (n < 3) continue;
             n = sf_clip_one(tx, ty, n, xs2, ys2, 0, halfw, 0);
