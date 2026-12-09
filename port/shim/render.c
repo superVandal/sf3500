@@ -1108,6 +1108,17 @@ void machine_code_land_plot(void)
         camera_z_position = atol(getenv("SF_ALT"));
     }
 
+    if (getenv("SF_AUDIOTEST")) {
+        extern int sf_audio_selftest(void);
+        static int done_audio;
+        if (!done_audio) {
+            done_audio = 1;
+            printf("AUDIOTEST %s\n",
+                   sf_audio_selftest() ? "PASS" : "FAIL");
+            fflush(NULL);
+        }
+    }
+
     if (getenv("SF_GROUND") || getenv("SF_LAND")) {
         /* The mission loader sets this from the disc's mission data, and the
          * whole land path hangs off it.  Forcing it to zero makes the game
