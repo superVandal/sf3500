@@ -2315,8 +2315,43 @@ I stopped rather than write it blind. The remaining detail to read is the grid
 dimensions per outer level, which the low-resolution plotter addresses as
 `+1089 (33*33)` for mid and `+289 (17*17)` for low.
 
+## Round 128: the node grid layout, and how levels are skipped
+
+The grids are built into one array, `rotated_coords[3200][3]`, laid out back to
+back. Reading the loops gives the order and the sizes:
+
+| level | grid | nodes | base index |
+|---|---|---|---|
+| high res | 33 x 33 | 1089 | 0 |
+| mid res | 17 x 17 | 289 | 1089 |
+| outer | smaller again | remainder | 1378 |
+
+which is exactly what the plotter's own comments say (`+1089 (33*33)` for mid,
+`+289 (17*17)` for low), so the two agree.
+
+The high-res grid is only built when `land_resolution == 0`. Otherwise its slot
+is **skipped by advancing the output pointer**, not by rebuilding:
+
+```
+skip_high_res_nodes:
+    r0 += skip_nodes_high_res_offset      ; 1089 nodes * 3 longs
+```
+
+so the array always has the same layout and the plotters can address a level by
+a fixed index regardless of which levels were filled.
+
+Each grid walks the same way - a row of nodes advanced by the horizontal step,
+then stepped back 32 and down one line - and the mid grid additionally has a
+"fix" pass that averages every other node on its outer edge so it joins the next
+grid out without a visible seam (`landscape_outer_loop_with_fix`).
+
+**So the implementation is three layers:**
+1. `quick_height_table` build (land 17-255 full rate, sea 0-16 half rate)
+2. the 33x33 walk, or skip it
+3. the 17x17 walk with its edge fix, and the outer levels after it
+
 ## Immediate next steps
 
-1. Read the node-grid loops in fast_rotation to get per-level dimensions.
-2. Implement the table build, then the grids.
-3. Implement plot_land_section_3.
+1. Implement layers 1 and 2 in C, verify nodes land where expected.
+2. Add layer 3.
+3. Implement plot_land_section_3 and compare against the terrain reference.
