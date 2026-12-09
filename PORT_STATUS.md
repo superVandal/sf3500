@@ -2281,8 +2281,42 @@ So `fast_rotation` is: for each of the outer levels, walk a 33x33 grid of that
 form into the node array. No trigonometry - the rotation is done by
 `Rotate_Land.c` before the call, which is why the steps are plain vectors.
 
+## Round 127: fast_rotation does two jobs, in this order
+
+Read far enough into `fast_rotation` to see it is not only a node walk. It runs
+in two stages, and the first one is a prerequisite for everything after it:
+
+**Stage 1 - rebuild `quick_height_table` (Plot_Land.s:105).**
+
+The table is 256 entries of four longs. `Rotate_Land.c` only fills entry 0 (the
+unit height); `fast_rotation` computes the rest:
+
+```
+land:  heights 17..255
+       entry[17+n] = entry[17+n-1] + base_step      (full step rate)
+sea:   heights 0..16
+       starts at land level - 4 height units
+       each entry advances by half the base step, because
+       "change of height at sea level at half the normal step rate"
+```
+
+The two are built by separate loops (`calc_table_loop_land`,
+`calc_table_loop_sea`) that each emit two entries per iteration.
+
+**Stage 2 - the node grids**, using the argument layout captured last round.
+
+So implementing `fast_rotation` means implementing the table build first. Writing
+the node walk against the current table would have used an uninitialised
+`quick_height_table[1..255]` - all zero, so every node would have sat at one
+height and the terrain would have come out flat, which is exactly the kind of
+wrong-but-plausible result that has cost this project rounds before.
+
+I stopped rather than write it blind. The remaining detail to read is the grid
+dimensions per outer level, which the low-resolution plotter addresses as
+`+1089 (33*33)` for mid and `+289 (17*17)` for low.
+
 ## Immediate next steps
 
-1. Implement `fast_rotation` in C from the table above.
-2. Implement `plot_land_section_3`, with its two cull tests and no clipping.
-3. Compare against doc/screenshot-terrain.png.
+1. Read the node-grid loops in fast_rotation to get per-level dimensions.
+2. Implement the table build, then the grids.
+3. Implement plot_land_section_3.
