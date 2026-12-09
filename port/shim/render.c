@@ -1244,6 +1244,22 @@ void machine_code_land_plot(void)
                     {
                         long before = sf_land_cells;
                         sf_land_section(1089, halfw, halfh, lbm, 0, 0, 17);
+                        /* Then the coarse level at 1378, for ground
+                         * beyond the mid grid. */
+                        {
+                            long before3 = sf_land_cells;
+                            sf_land_section(1378, halfw, halfh, lbm, 0, 0, 9);
+                            if (getenv("SF_TRACE")) {
+                                static int shc3;
+                                if (shc3 < 3) {
+                                    shc3++;
+                                    printf("COARSE cells=%ld d0=%ld\n",
+                                           sf_land_cells - before3,
+                                           (long)sf_land_depth[1378]);
+                                    fflush(NULL);
+                                }
+                            }
+                        }
                         if (getenv("SF_TRACE")) {
                             static int shownmid2;
                             if (shownmid2 < 3) {
@@ -1861,6 +1877,46 @@ long fast_rotation(long *vars, long res)
             oz += vzp << 2;
             mx = (mx - 68) & 255;
             my = (my + 4) & 255;
+        }
+    }
+
+    /* ---- the first coarse level, nodes 1378 onward --------------------
+     * The plotters address this level past the mid grid and it reaches further
+     * still, but fast_rotation never filled it: the slots stayed zero, every
+     * depth test failed, and distant ground could not be drawn however the
+     * section walk was arranged.  Roughly half the resolution again, with the
+     * step rate doubled from the mid grid and the height sampled every eighth
+     * unit. */
+    {
+        long cx = vars[16] & 255;
+        long cy = vars[17] & 255;
+        long ox = vars[18], oy = vars[19], oz = vars[20];
+        long hx = vars[5], hy = vars[6], hz = vars[7];
+        long vxp = vars[8], vyp = vars[9], vzp = vars[10];
+        long row, col;
+
+        for (row = 0; row < 9; row++) {
+            for (col = 0; col < 9; col++) {
+                long h = (unsigned char)height_map[cy][cx];
+                long *d = quick_height_table[h];
+
+                *out++ = ox - (d[0] >> 6);
+                *out++ = oy - (d[1] >> 6);
+                *out++ = oz - (d[2] >> 6);
+
+                ox += hx << 3;
+                oy += hy << 3;
+                oz += hz << 3;
+                cx = (cx + 8) & 255;
+            }
+            ox -= (hx << 3) << 3;
+            oy -= (hy << 3) << 3;
+            oz -= (hz << 3) << 3;
+            ox += vxp << 3;
+            oy += vyp << 3;
+            oz += vzp << 3;
+            cx = (cx - 72) & 255;
+            cy = (cy + 8) & 255;
         }
     }
 
