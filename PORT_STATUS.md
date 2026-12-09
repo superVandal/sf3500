@@ -2053,7 +2053,37 @@ ARM at all.
 files can be pushed without removing the card. MTP cannot overwrite: delete the
 target first, then copy.
 
+## Round 104: reference frames without the device
+
+The Opera host harness (`tools/harness/host_main.c`, built by
+`tools/build_opera_host.py`) boots a disc, runs N frames, presses buttons on a
+script and writes the last frame as a PPM. It had been used only as a smoke
+test; it is actually the reference oracle this project has been missing.
+
+```
+opera_test.exe test/star_fast.iso 3000 test/ref_3000.ppm
+ran 3000 frames, 3000 video callbacks, 18.82s cpu, 159.4 fps
+frame written: test/ref_3000.ppm (320x240)
+```
+
+Two reference frames are now in `doc/`:
+
+- `screenshot-title.png` - the "starfighter" logo screen (frame 1200)
+- `screenshot-menu.png` - the main menu, with **a ship model visible behind it**
+  (frame 3000)
+
+That is the first time the real game's polygon rendering could be compared with
+the native renderer's output, and it needs no hardware and no card shuffling.
+It also means the renderer can now be iterated against a fixed target instead of
+against assumptions about what the frame should contain.
+
+The harness caps out at the menu with its current script (A presses are
+periodic, and the menu does not take them). To reach gameplay it needs the script
+changed to hold A while "PLAY GAME" is highlighted - a small change to
+`input_state_cb` in the harness.
+
 ## Immediate next steps
 
-1. Native port: ship geometry in the renderer (the one substantial gap).
-2. Ask the user for hardware tests after each renderer change.
+1. Extend the harness script to start a mission, so gameplay frames can be used
+   as the comparison target.
+2. Compare the native renderer's ship against `doc/screenshot-menu.png`.
