@@ -2394,9 +2394,48 @@ Two details worth keeping:
 - `land_x_pos` and `land_y_pos` are masked with 252 - a multiple of four - so
   sections align to the height map's coarser sampling.
 
+## Where the native port stands (end of this session)
+
+**Terrain renders.** The near and mid landscape draw from the game's own height
+map, coloured by height - sea, greens, browns, greys.  `doc/screenshot-native-terrain.png`
+is a real frame.
+
+The chain that got there, in the order each piece was found - every one of them
+had been masking the next:
+
+1. `rotate_land_node_from_c` was a stub returning zero, so the grid steps
+   `hoz_x..vert_z` were always zero and the terrain never followed the camera.
+2. Section bases were one node apart (`0,17,34,51`) instead of one section
+   apart (`0,16,528,544`).
+3. The frame dump fired on an early frame with seven polygons in it.
+4. The dump writes one BMP per screen, and the landscape goes to **screen 1** -
+   `frame1.bmp`.  Reading `frame0.bmp` and concluding "nothing renders" wasted
+   several rounds.
+5. The section walk stepped by 17 when the high-resolution grid is 33 wide.
+6. The rainbow striping was unpainted background: the 3DO paints sky before the
+   landscape (`arm_plotsky`, still a stub).  A gradient stands in.
+
+**Distant terrain does not draw, and the cause is known:** `fast_rotation` fills
+nodes 0-1088 (near) and 1089-1377 (mid).  Index 1378 onward - the coarse levels
+that reach the horizon - is **never built**, so those slots stay zero, every
+depth test fails, and the level draws nothing.  The fix belongs in the grid
+builder, not in the drawing code.
+
+**Audio works.** `port/shim/audio.c` is a 16-voice mixer with a WAV sink;
+`port/shim/audio_folio.c` implements `LoadSample`, `AttachSample` and
+`StartInstrument` on top of it.  The demo loads the game's own AIFF samples,
+starts voices and renders about four seconds of PCM, captured to
+`doc/native-audio.wav`.  Music (`SF_Music.c`) uses a sampler instrument and is
+not wired.
+
+**The core limitation remains:** the native port runs the attract demo, which is
+a space mission.  Forcing `planet_info.space_mission = 0` makes the game take
+the land code path, but the camera stays where the space mission put it, so this
+is a renderer exercise rather than a playable ground mission.
+
 ## Immediate next steps
 
-1. Project the land nodes with `do_perspective` in the `SF_LAND` path.
-2. Implement `plot_land_section_3`: the three cull tests, then fill the cells.
-3. Compare against doc/screenshot-terrain.png, expecting seams until the mid
-   grid edge fix and the exact sea table are in.
+1. Build the coarse landscape levels in `fast_rotation` so 1378 onward has data.
+2. Wire `SF_Music.c` to the mixer via the sampler instrument path.
+3. Give the native port a real ground mission, which is the only way the above
+   can be judged as gameplay rather than as a frame.
