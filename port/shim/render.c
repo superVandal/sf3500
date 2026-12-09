@@ -1689,6 +1689,19 @@ void plot_graphic_links(unsigned char *links)
                            (long)xs2[2], (long)ys2[2],
                            (long)xs2[3], (long)ys2[3],
                            (long)halfw, (long)halfh);
+                    {
+                        int q;
+                        for (q = 0; q < 4; q++) {
+                            long yy = iny[q], pp;
+                            if (yy < SF_POLY_CLIP_DIST) yy = SF_POLY_CLIP_DIST;
+                            pp = perspective_table[(yy & ~63L) >> 4];
+                            printf("  v%d 3d=%ld,%ld,%ld depth=%ld persp=%ld -> %ld,%ld\n",
+                                   q, (long)inx[q], (long)iny[q], (long)inz[q],
+                                   yy, pp,
+                                   (long)(((long long)inx[q] * pp) >> 16),
+                                   (long)(((long long)inz[q] * pp) >> 16));
+                        }
+                    }
                     fflush(NULL);
                 }
             }
