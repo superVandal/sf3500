@@ -45,6 +45,9 @@ long sf_rej_behind, sf_rej_clip, sf_rej_back;   /* rejection counts */
 long sf_rej_flag;   /* faces skipped by the flag >= 248 test */
 long sf_iter;       /* loop iterations in the current call */
 long sf_last_flush; /* polygons painted by the most recent flush */
+long sf_bx0, sf_bx1, sf_by0, sf_by1;   /* projected bounding box */
+long sf_dbg_centre[3];
+long sf_dbg_persp, sf_dbg_depth;
 long sf_filled;     /* faces that reached the filler this call */
 long sf_ships_drawn;   /* diagnostic: ships plotted this frame */
 extern char *graphic_start_adr;   /* defined below, used above */
@@ -1043,7 +1046,7 @@ void machine_code_land_plot(void)
                                 continue;
                             done = 1;
                             wx = camera_x_position;
-                            wy = camera_y_position - (3000L << 12);
+                            wy = camera_y_position - (1000L << 12);
                             wz = camera_z_position;
                             ship->x_rot = 0;
                             ship->y_rot = 0;
@@ -1099,6 +1102,10 @@ void machine_code_land_plot(void)
                                     /* Printed out here, after the call returns,
                                      * so these are whole-call totals rather
                                      * than whatever the loop had done so far. */
+                                    printf("LINKBOX x=%ld..%ld y=%ld..%ld centre=%ld,%ld,%ld depth=%ld persp=%ld  ",
+                                    sf_bx0, sf_bx1, sf_by0, sf_by1,
+                                    sf_dbg_centre[0], sf_dbg_centre[1], sf_dbg_centre[2],
+                                    sf_dbg_depth, sf_dbg_persp);
                                     printf("LINKTOTAL faces=%ld filled=%ld "
                                            "behind=%ld clip=%ld back=%ld flag=%ld\n",
                                            sf_iter, sf_filled, sf_rej_behind,
@@ -1577,6 +1584,7 @@ void plot_graphic_links(unsigned char *links)
     count = *(long *)links;
     sf_iter = 0;
     sf_filled = 0;
+    sf_bx0 = 99999; sf_bx1 = -99999; sf_by0 = 99999; sf_by1 = -99999;
     sf_rej_behind = sf_rej_clip = sf_rej_back = sf_rej_flag = 0;
     p = links + 4;
 
@@ -1662,6 +1670,7 @@ void plot_graphic_links(unsigned char *links)
                 if (y < SF_POLY_CLIP_DIST)
                     y = SF_POLY_CLIP_DIST;      /* clamp, never divide by ~0 */
                 persp = perspective_table[(y & ~63L) >> 4];
+                if (i == 0) { sf_dbg_persp = persp; sf_dbg_depth = y; }
                 xs2[i] = (long)(((long long)inx[i] * persp) >> 16);
                 ys2[i] = (long)(((long long)inz[i] * persp) >> 16);
             }
@@ -1707,6 +1716,15 @@ void plot_graphic_links(unsigned char *links)
                 ys2[i] += halfh;
             }
 
+            {
+                long q;
+                for (q = 0; q < n; q++) {
+                    if (xs2[q] < sf_bx0) sf_bx0 = xs2[q];
+                    if (xs2[q] > sf_bx1) sf_bx1 = xs2[q];
+                    if (ys2[q] < sf_by0) sf_by0 = ys2[q];
+                    if (ys2[q] > sf_by1) sf_by1 = ys2[q];
+                }
+            }
             sf_fill_poly(bm, xs2, ys2, n, 0x7BEF);
             sf_quads_drawn++;
             sf_filled++;
@@ -1816,6 +1834,10 @@ void rotate_graphic(long *move, long *centre)
     z = centre[2];
 
     nibble_off = 40;                 /* movement bytes begin at graphic+40 */
+    sf_dbg_centre[0] = centre[0];
+    sf_dbg_centre[1] = centre[1];
+    sf_dbg_centre[2] = centre[2];
+
     for (i = 0; i <= radar; i++) {
         int plane;
         for (plane = 0; plane < 3; plane++) {
