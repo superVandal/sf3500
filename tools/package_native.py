@@ -88,6 +88,11 @@ def main():
     # the launcher is made executable here and the README says to re-check it
     for name in ("run.sh",):
         shutil.copy2(DEV / name, DIST / name)
+        # The device runs these with /bin/sh, which fails on CRLF line endings
+        # ('bad interpreter').  Windows' checkout and editors both introduce
+        # them, so normalise rather than trust the source file.
+        raw = (DIST / name).read_bytes()
+        (DIST / name).write_bytes(raw.replace(b"\r\n", b"\n"))
         mode = (DIST / name).stat().st_mode
         (DIST / name).chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
