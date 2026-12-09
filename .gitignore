@@ -30,6 +30,8 @@
 !/tools/*.py
 !/tools/*.md
 !/tools/*.ps1
+!/tools/harness/
+!/tools/harness/*
 
 # ===========================================================================
 # Additional safety nets. These are redundant given the whitelist above, but
