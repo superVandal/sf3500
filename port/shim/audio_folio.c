@@ -196,6 +196,10 @@ long sf_folio_load_instrument(char *name, long dev, unsigned char pri)
             sf_instrument_table[i].sample = -1;
             sf_instrument_table[i].playing = 0;
             sf_instrument_table[i].volume = 256;
+            if (getenv("SF_TRACE")) {
+                printf("AUDIO: instrument %ld = %s\n", i, name ? name : "(null)");
+                fflush(NULL);
+            }
             return (long)(i + 2000);
         }
     }
