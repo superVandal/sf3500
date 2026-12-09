@@ -1002,15 +1002,18 @@ static void sf_project_land(void)
 
 /* Draw one section: 16x16 cells starting at node base. */
 static void sf_land_section(long base, long halfw, long halfh, Bitmap *bm,
-                            long base_row, long base_col)
+                            long base_row, long base_col, long stride)
 {
     long row, col;
 
     for (row = 0; row < 16; row++) {
         for (col = 0; col < 16; col++) {
-            long n0 = base + row * 17 + col;
+            /* The row stride is the grid's width, not the section's: the
+             * high-resolution grid is 33 nodes across, so stepping by 17 read
+             * nodes from the wrong row and produced the horizontal striping. */
+            long n0 = base + row * stride + col;
             long n1 = n0 + 1;
-            long n2 = n0 + 17;
+            long n2 = n0 + stride;
             long n3 = n2 + 1;
             long xs[4], ys[4];
             long s0, s1, s2, s3;
@@ -1138,7 +1141,7 @@ void machine_code_land_plot(void)
                     static const long bases[4] = { 0, 16, 16 * 33, 16 * 33 + 16 };
                     for (sec = 0; sec < 4; sec++)
                         sf_land_section(bases[sec], halfw, halfh, lbm,
-                                    (sec / 2) * 16, (sec % 2) * 16);
+                                    (sec / 2) * 16, (sec % 2) * 16, 33);
                 }
             }
         }
@@ -1177,6 +1180,27 @@ void machine_code_land_plot(void)
                 long halfw = (long)lbm->bm_Width / 2;
                 long halfh = (long)lbm->bm_Height / 2;
                 long sec;
+                /* The 3DO paints sky and horizon before the landscape
+                 * (arm_plotsky), which is still a stub here - so the buffer
+                 * kept whatever the previous frame or the game's own drawing
+                 * left in it and the terrain showed through noise.  A simple
+                 * vertical sky gradient stands in, which makes the landscape
+                 * legible and costs one pass over the frame. */
+                {
+                    long yy, xx;
+                    unsigned short *px = (unsigned short *)lbm->bm_Buffer;
+                    for (yy = 0; yy < (long)lbm->bm_Height; yy++) {
+                        /* horizon-ish blend: deep blue at the top, pale below */
+                        long t = (yy * 16) / (long)lbm->bm_Height;
+                        long r = 2 + t / 2;
+                        long g = 6 + t;
+                        long b = 20 - t / 2;
+                        unsigned short sky = (unsigned short)((r << 11) | ((g << 1) << 5) | b);
+                        for (xx = 0; xx < (long)lbm->bm_Width; xx++)
+                            px[yy * lbm->bm_Width + xx] = sky;
+                    }
+                }
+
                 sf_project_land();
                 {
                     static const long bases[4] = { 0, 16, 16 * 33, 16 * 33 + 16 };
@@ -1184,7 +1208,7 @@ void machine_code_land_plot(void)
                     sf_land_cells_seen = 0;
                     for (sec = 0; sec < 4; sec++)
                         sf_land_section(bases[sec], halfw, halfh, lbm,
-                                    (sec / 2) * 16, (sec % 2) * 16);
+                                    (sec / 2) * 16, (sec % 2) * 16, 33);
                     if (getenv("SF_TRACE")) {
                         static int shownland;
                         if (shownland < 3) {
