@@ -2002,8 +2002,58 @@ The correct order is the other way round:
 
 That is standard viewport clipping, and it sidesteps the infinity entirely.
 
+## Rounds 171-186: the emulator port works, and why it is slow
+
+The device-side port is finished and playable-in-principle. What was wrong and
+what fixed it:
+
+**Input.** The core initialised every controller port to `RETRO_DEVICE_NONE`, and
+`lr_input_poll()` deliberately does nothing for a `NONE` device. A frontend is
+supposed to call `retro_set_controller_port_device()` to declare what is
+plugged in; picoarch on this device never does. NES cores work because they poll
+unconditionally - Opera gated on the device type, saw no controller, and ignored
+every button.
+
+The fix is one initialiser: default all eight ports to `RETRO_DEVICE_JOYPAD`.
+A frontend that does declare its devices still overrides it, so nothing changes
+elsewhere.
+
+Note there are **two copies** of the core source: `opera/` is what the build
+compiles, `src/opera-libretro/` is the upstream tree. The first attempt patched
+the wrong one and the binary was unchanged - 878,912 bytes before and after.
+The tell was that a 32-byte initialiser did not change the file size. After
+patching the compiled copy the object contains eight `0x00000001` words and the
+`.so` grows to 878,944.
+
+**The intro.** Star Fighter plays a 96 MB video on boot and it cannot be
+skipped. Replaced with a 1.9 MB clip, then removed entirely; the first video
+(`StarLogo`) plays and the game continues.
+
+**Why it is slow.** The device report written by the launcher:
+
+```
+processor  : 0
+BogoMIPS   : 589.82        (~1.2 GHz)
+cores      = 1
+MemTotal   : 173056 kB
+```
+
+Single core, ~1.2 GHz, and **no `cpufreq` entries at all** - the clock is fixed,
+so the governor setting never had anything to act on. Opera is a portable C
+interpreter with no dynamic recompiler, and it reaches 12.7 fps. A 5x speedup
+would be needed for 60 fps: interpreter tuning might give 1.3-2x, and only an
+ARM-to-MIPS dynarec would reach the target - a very large project for which no
+reusable 3DO implementation exists.
+
+So emulation is a working demonstration, not a playable port. The native port
+runs the same game logic at ~5,400 fps unpaced because it does not emulate the
+ARM at all.
+
+**Transfer.** USB Mode (TreeFrogUI -> Apps) exposes the microSD over MTP, so
+files can be pushed without removing the card. MTP cannot overwrite: delete the
+target first, then copy.
+
 ## Immediate next steps
 
-1. Reimplement as: clamp depth when projecting, then 2D clip to the viewport.
-2. Then ships should appear as hulls at the correct place.
-3. **User: test `dist/starfighter/` on the device.**
+1. Native port: ship geometry in the renderer (the one substantial gap).
+2. Ask the user for hardware tests after each renderer change.
