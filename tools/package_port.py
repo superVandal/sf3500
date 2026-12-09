@@ -39,6 +39,16 @@ def main():
     shutil.copy2(CORE, DIST / "opera_libretro.so")
     shutil.copy2(DEV / "config.json", DIST / "config.json")
     shutil.copy2(DEV / "run.sh", DIST / "run.sh")
+    shutil.copy2(DEV / "README.txt", DIST / "README.txt")
+    # TreeFrogUI looks for a launcher named after the port at the ports
+    # root, while this port keeps its files in a folder. Ship both.
+    shim = ROOT / "dist" / "Star Fighter 3000.sh"
+    shutil.copy2(DEV / "starfighter-launcher.sh", shim)
+    for f in (shim, DIST / "run.sh"):
+        try:
+            f.chmod(0o755)
+        except OSError:
+            pass
     (DIST / ".requires_game_data").write_text("")
 
     if a.disc:
