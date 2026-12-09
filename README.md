@@ -36,8 +36,19 @@ code runs natively at full speed instead of emulating an ARM. Current state:
 | game simulation | works, ~5,400 fps unpaced |
 | sprite (cel) renderer | works - planets, starfield, 48 game sprites |
 | ships | works - fuselage and wings, per-face shading |
-| terrain | **not implemented** - `Plot_Land.s` is 137 routines |
-| audio | 18 folio calls still stubs |
+| terrain | **renders** near-field ground, hills, water; distance levels do not draw |
+| sky | a gradient stand-in; the real `arm_plotsky` is still a stub |
+| audio | not implemented - the Audio folio (`spCreatePlayer` and friends) is stubbed |
+
+`doc/screenshot-native-terrain.png` is the native renderer's landscape: sky,
+ground, water, a planet and ships, all drawn from the game's own height map.
+
+Getting there needed four separate fixes, each of which had been masking the
+next: `rotate_land_node_from_c` was a stub returning zero, so the grid never
+followed the camera; the section bases were one node apart instead of one
+section; the frame dump fired before any terrain existed; and the screen being
+dumped was the wrong buffer - `sf_dump_bmp` writes one BMP per screen and the
+landscape goes to screen 1.
 
 The terrain gap is why the emulator port above is the one to use: it runs the
 game's own land renderer and shows missions over ground correctly.

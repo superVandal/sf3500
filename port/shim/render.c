@@ -1803,19 +1803,22 @@ long fast_rotation(long *vars, long res)
                 *out++ = oy - (d[1] >> 6);
                 *out++ = oz - (d[2] >> 6);
 
-                ox += hx << 1;      /* the mid grid steps twice as far */
-                oy += hy << 1;
-                oz += hz << 1;
-                mx = (mx + 2) & 255;
+                /* Plot_Land.s:335-341 - the outer grids step at four times the
+                 * high-resolution rate and sample the height map every fourth
+                 * unit, which matches their four-times larger cells. */
+                ox += hx << 2;
+                oy += hy << 2;
+                oz += hz << 2;
+                mx = (mx + 4) & 255;
             }
-            ox -= (hx << 1) << 4;
-            oy -= (hy << 1) << 4;
-            oz -= (hz << 1) << 4;
-            ox += vxp << 1;
-            oy += vyp << 1;
-            oz += vzp << 1;
-            mx = (mx - 34) & 255;
-            my = (my + 2) & 255;
+            ox -= (hx << 2) << 4;
+            oy -= (hy << 2) << 4;
+            oz -= (hz << 2) << 4;
+            ox += vxp << 2;
+            oy += vyp << 2;
+            oz += vzp << 2;
+            mx = (mx - 68) & 255;
+            my = (my + 4) & 255;
         }
     }
 
