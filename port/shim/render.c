@@ -968,6 +968,11 @@ static long sf_ship_sprite(long ship_type)
 /* ------------------------------------------------------------------ */
 
 extern long rotated_coords[3200][3];
+/* The height each landscape node was built from.  Colouring a cell
+ * from a separately computed map index disagreed with the geometry -
+ * high ground came out painted as water - so the height is recorded
+ * here, next to the node it produced. */
+static unsigned char sf_land_hgt[3200];
 
 /* defined further down */
 static void sf_fill_poly(Bitmap *bm, long *xs, long *ys, long count,
@@ -1041,11 +1046,10 @@ static void sf_land_section(long base, long halfw, long halfh, Bitmap *bm,
              * shoreline, greens on the lowlands, browns and greys above.  The
              * height is the same byte Rotate_Land.c samples, so this reads the
              * map rather than inventing a shade. */
-            {
-                long hh = (unsigned char)height_map[(base_row + row) & 255]
-                                                  [(base_col + col) & 255];
-                s2 = hh;                        /* reuse as the height */
-            }
+            /* Colour from the height this node was built from, not from a
+             * separately computed map index - the two disagreed and painted
+             * high ground as water. */
+            s2 = (n0 < 3200) ? (long)sf_land_hgt[n0] : 17;
             if (s2 < 17) {
                 /* sea */
                 s1 = 1;  s3 = 10;  s0 = 24;
@@ -1752,6 +1756,7 @@ long fast_rotation(long *vars, long res)
     long by = quick_height_table[0][1];
     long bz = quick_height_table[0][2];
     long *out = &rotated_coords[0][0];
+    long nidx = 0;
     long i;
 
     if (!vars)
@@ -1821,6 +1826,7 @@ long fast_rotation(long *vars, long res)
                 *out++ = ox - (d[0] >> 6);
                 *out++ = oy - (d[1] >> 6);
                 *out++ = oz - (d[2] >> 6);
+                if (nidx < 3200) sf_land_hgt[nidx++] = (unsigned char)h;
 
                 ox += hx;
                 oy += hy;
@@ -1862,6 +1868,7 @@ long fast_rotation(long *vars, long res)
                 *out++ = ox - (d[0] >> 6);
                 *out++ = oy - (d[1] >> 6);
                 *out++ = oz - (d[2] >> 6);
+                if (nidx < 3200) sf_land_hgt[nidx++] = (unsigned char)h;
 
                 /* Plot_Land.s:335-341 - the outer grids step at four times the
                  * high-resolution rate and sample the height map every fourth
@@ -1905,6 +1912,7 @@ long fast_rotation(long *vars, long res)
                 *out++ = ox - (d[0] >> 6);
                 *out++ = oy - (d[1] >> 6);
                 *out++ = oz - (d[2] >> 6);
+                if (nidx < 3200) sf_land_hgt[nidx++] = (unsigned char)h;
 
                 ox += hx << 3;
                 oy += hy << 3;
