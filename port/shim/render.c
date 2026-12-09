@@ -1204,6 +1204,18 @@ void do_perspective(long *src, long *pex, long *dst, long count)
     if (!src || !pex || !dst)
         return;
 
+    if (getenv("SF_TRACE")) {
+        static int shown;
+        if (shown < 4) {
+            shown++;
+            printf("PERSP count=%ld node0=%ld,%ld,%ld pex[0]=%ld pex[512]=%ld\n",
+                   (long)count,
+                   (long)src[0], (long)src[1], (long)src[2],
+                   (long)pex[0], (long)pex[512]);
+            fflush(NULL);
+        }
+    }
+
     for (i = 0; i < count; i++) {
         long y = src[i * 4 + 1];
         long persp;
