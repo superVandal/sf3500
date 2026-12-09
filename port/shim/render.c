@@ -1026,7 +1026,7 @@ void machine_code_land_plot(void)
                                 continue;
                             done = 1;
                             wx = camera_x_position;
-                            wy = camera_y_position - (400L << 12);
+                            wy = camera_y_position - (3000L << 12);
                             wz = camera_z_position;
                             ship->x_rot = 0;
                             ship->y_rot = 0;
@@ -1575,10 +1575,18 @@ void plot_graphic_links(unsigned char *links)
             long n, i, halfw, halfh;
             int all_behind = 1;
 
-            inx[0] = rot[i0 * 4 + 0]; iny[0] = rot[i0 * 4 + 1]; inz[0] = rot[i0 * 4 + 2];
-            inx[1] = rot[i1 * 4 + 0]; iny[1] = rot[i1 * 4 + 1]; inz[1] = rot[i1 * 4 + 2];
-            inx[2] = rot[i2 * 4 + 0]; iny[2] = rot[i2 * 4 + 1]; inz[2] = rot[i2 * 4 + 2];
-            inx[3] = rot[i3 * 4 + 0]; iny[3] = rot[i3 * 4 + 1]; inz[3] = rot[i3 * 4 + 2];
+            if (getenv("SF_AXISZ")) {
+                /* Treat the model's z as depth and y as vertical. */
+                inx[0] = rot[i0 * 4 + 0]; iny[0] = rot[i0 * 4 + 2]; inz[0] = rot[i0 * 4 + 1];
+                inx[1] = rot[i1 * 4 + 0]; iny[1] = rot[i1 * 4 + 2]; inz[1] = rot[i1 * 4 + 1];
+                inx[2] = rot[i2 * 4 + 0]; iny[2] = rot[i2 * 4 + 2]; inz[2] = rot[i2 * 4 + 1];
+                inx[3] = rot[i3 * 4 + 0]; iny[3] = rot[i3 * 4 + 2]; inz[3] = rot[i3 * 4 + 1];
+            } else {
+                inx[0] = rot[i0 * 4 + 0]; iny[0] = rot[i0 * 4 + 1]; inz[0] = rot[i0 * 4 + 2];
+                inx[1] = rot[i1 * 4 + 0]; iny[1] = rot[i1 * 4 + 1]; inz[1] = rot[i1 * 4 + 2];
+                inx[2] = rot[i2 * 4 + 0]; iny[2] = rot[i2 * 4 + 1]; inz[2] = rot[i2 * 4 + 2];
+                inx[3] = rot[i3 * 4 + 0]; iny[3] = rot[i3 * 4 + 1]; inz[3] = rot[i3 * 4 + 2];
+            }
 
             for (i = 0; i < 4; i++)
                 if (iny[i] >= SF_POLY_CLIP_DIST)
