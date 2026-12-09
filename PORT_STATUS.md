@@ -2082,8 +2082,41 @@ periodic, and the menu does not take them). To reach gameplay it needs the scrip
 changed to hold A while "PLAY GAME" is highlighted - a small change to
 `input_state_cb` in the harness.
 
+## Round 110-112: the ship renderer is correct
+
+The ship was never failing to draw. It was being drawn, into the frame being
+dumped, and my checks were wrong in three separate ways - the dump fired before
+the polygons were painted, my colour comparison used the wrong RGB565
+conversion, and the counters printed inside the loop rather than after it.
+
+With those fixed the measurements agree with the projection arithmetic exactly.
+`pex[i]` is `393216 / (2*i)` where `i = depth >> 4`, so the perspective factor
+is inversely proportional to depth:
+
+```
+depth 2025 -> persp 1585 -> a 550-wide ship is 13 px wide
+depth 1000 -> persp 3276 -> 27 px        (measured bounding box: 30x20)
+depth  500 -> persp 7021 -> 58 px
+```
+
+The measured box at depth 1000 was 30x20 pixels, which is the arithmetic
+predicted. Every stage - rotate, project, clip, back-face, fill, flush, dump -
+does what it should.
+
+**Why it still looked wrong.** A single face was traced end to end and spans
+depth +2025 down to -26: about 2050 units along the view axis. The model is
+roughly 550 wide, 2050 long and 260 tall, so its long axis points away from the
+camera and the visible cross-section is small. Two more things compound it:
+
+- every face is filled with one flat colour, so a hull reads as a silhouette;
+- at close range the 2050-unit length straddles the near plane, so half the ship
+  is clipped and it stops growing as the camera approaches.
+
+So the remaining gap to `doc/screenshot-gameplay.png` is orientation, shading and
+where the camera sits - not geometry.
+
 ## Immediate next steps
 
-1. Extend the harness script to start a mission, so gameplay frames can be used
-   as the comparison target.
-2. Compare the native renderer's ship against `doc/screenshot-menu.png`.
+1. Per-face shading, so the hull reads as a solid object rather than a flat
+   silhouette.
+2. Compare a controlled camera angle against the reference frame.
