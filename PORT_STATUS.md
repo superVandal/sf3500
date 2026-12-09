@@ -1953,9 +1953,32 @@ the present path, after the clear. I started that (a quad queue flushed from
 `DisplayScreen`) but ran out of context mid-change and reverted rather than
 commit something half-working. The tree is green at the previous commit.
 
+## Round 89: clipping attempted, regression, reverted
+
+Implemented Sutherland-Hodgman clipping against the near plane in
+`plot_graphic_links`: faces that straddle the plane are cut and the clipped
+outline is re-projected, instead of being discarded.
+
+It made the picture worse. The clipped polygons project to enormous screen
+coordinates (clamped at +/-2000) and fill the whole frame with grey.
+
+Why: the ships in this scene sit far off axis. A node at x=-180116 and depth
+~49000 projects to a screen x around 7100 with the perspective value at the
+clip plane, so every surviving face is a near-degenerate sliver anchored far
+outside the screen. Clipping correctly is not enough when the geometry being
+clipped is itself being projected from a wrong scale.
+
+Reverted. The tree is green at the previous commit and the picture is back to
+the bars/planet/stars from round 87.
+
+The next question is therefore upstream of clipping: why a ship node's x is
+-180116 when the ship should be near the centre of its own view. That is the
+same "coordinate scale" question that has been open since round 58, and it is
+the thing that makes clipping produce nonsense rather than hulls.
+
 ## Immediate next steps
 
-1. Deferred quad queue: buffer polygons in `draw_frame`, flush them from the
-   present path. Then ships should finally be visible.
-2. Adopt `SF_FLIPY`'s y inversion permanently once the quads are visible.
+1. Establish the correct scale for the ship centre: compare a node's rotated
+   position against what the perspective table expects.
+2. Re-introduce clipping once the scale is right.
 3. **User: test `dist/starfighter/` on the device.**
